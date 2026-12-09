@@ -12,13 +12,15 @@ npm run dist       # Windows 설치 파일 → dist/HeyJarvis-Setup-0.1.0.exe
 
 - 단축키 **Ctrl+Alt+J**: 캐릭터 위에 입력 말풍선이 뜹니다. `3분 타이머 맞춰줘`, `10초 뒤 알려줘`가 지금 동작합니다.
 - 캐릭터 **클릭**: 쓰다듬기(하트). **더블클릭**: 입력 말풍선.
+- 캐릭터를 **누른 채 끌면** 들어 올릴 수 있고, 놓으면 작업 표시줄 위로 떨어집니다(던지기 가능).
 - 캐릭터에 마우스를 올리면 **OFF** 버튼이 나옵니다. 누르면 숨고, 트레이 아이콘을 클릭하면 '뿅' 하고 다시 나옵니다.
+- 트레이 → **설정…**: 캐릭터 크기·걷기 속도·돌아다니기, 시메지 동작(잡기·던지기), 말풍선 자동 닫힘·알림음, 단축키 변경, 자동 실행, 앱 버전.
 - 업데이트 확인·버그 신고 링크의 웹사이트 주소: `JARVIS_SITE_URL` 환경변수 → 릴리스 빌드에 넣은 주소(`src/main/build-info.json`) → `http://localhost:3000` 순서로 정합니다.
 
 ## 발표 시연 순서 (약 5분)
 
 > 발표 전날 PC에서 꼭 한 번 `npm install` → `npm start`로 띄워 보세요.
-> 처음 실행하면 인사 말풍선이 한 번 뜹니다. 다시 보려면 `%APPDATA%\HeyJarvis\settings.json`을 지우세요.
+> 처음 실행하면 인사 말풍선이 한 번 뜹니다. 다시 보려면 `%APPDATA%\HeyJarvis\settings.json`을 지우세요. (이 파일을 지우면 설정 창에서 바꾼 값도 모두 기본값으로 돌아갑니다.)
 > Windows 트레이 아이콘이 `^`(숨겨진 아이콘) 안에 들어가 있으면, 작업 표시줄로 끌어내 두면 시연이 편합니다.
 
 | 순서 | 보여줄 것 | 하는 법 | 관련 요구사항 |
@@ -55,16 +57,18 @@ Electron 실행에 문제가 생기면 **`demo/index.html`을 Chrome/Edge로 열
 | SFR-001 전체화면 자동 숨김 | Windows `SHQueryUserNotificationState`를 상주 PowerShell로 1초마다 조회 (네이티브 모듈 없음) | `main/fullscreen-watcher.js` |
 | SFR-001 중복 실행 방지·자동 실행 | `requestSingleInstanceLock`, `setLoginItemSettings` (트레이 체크박스) | `main.js`, `tray.js` |
 | PER-001 단축키 0.5초 | 입력 말풍선은 미리 만들어 두고 표시·포커스만 | `renderer.js` |
-| QUR-001 이동 빈도 | 트레이 → 캐릭터 이동: 자주 / 가끔 / 안 함 | `settings.js`, `tray.js` |
+| QUR-001 이동 빈도 | 트레이 → 캐릭터 이동: 자주 / 가끔 / 안 함 (설정 창에서도 변경) | `settings.js`, `tray.js` |
+| UI-006 설정 창 | 트레이 [설정…]. 바꾼 값은 즉시 저장·적용. 캐릭터 크기(60~150%)·걷기 속도·돌아다니기, 시메지 동작(잡아서 옮기기·던지기), 말풍선 자동 닫힘·알림음, 단축키 변경(Ctrl·Alt·Shift·Win 중 두 개 이상 + 키 하나를 눌러 등록, 다른 프로그램과 겹치면 안내 후 원래 키 유지), 자동 실행(설치본에서만 적용), 앱 버전·버그 신고 | `main/settings-window.js`, `preload/settings-preload.js`, `settings/` |
+| 시메지 동작 | 누른 채 끌면 창을 작업 영역 전체 높이로 잠시 늘려 들어 올림 → 놓으면 중력으로 낙하·벽 튕김·착지. 끌고 나서는 쓰다듬기로 치지 않음 | `renderer.js`, `main.js`(`widget:drag-mode`) |
 | UIR-001 말풍선 | 배경만 반투명, 글자·버튼 불투명, 마우스를 올리면 불투명, 화면 끝에서 안쪽 보정 | `style.css`, `renderer.js` |
-| 캐릭터 상태 6종 | 걷기·앉기·쓰다듬기·알림·응답 중·오류 (화면설계서 7.1) | `sprite.js` |
+| 캐릭터 상태 6종 (+끌기·낙하) | 걷기·앉기·쓰다듬기·알림·응답 중·오류 (화면설계서 7.1). 끌리는 중·떨어지는 중은 전용 PNG가 없으면 알림·오류 그림을 씀 | `sprite.js` |
 | SFR-005 ④ 업데이트 안내 | 시작 시 `GET /api/releases/latest`, **숫자 비교**(v1.0.10 > v1.0.9), 말풍선 [다운로드] | `main/update-check.js` |
 | SFR-004 ⑤ 버그 신고 | 트레이 [문의/버그 신고] → `/bugs/new?appVersion=…&os=windows11&from=tray` | `tray.js` |
 | UI-003 일정 알림 말풍선 | `showScheduleAlert()` — 회의 링크(meet.google.com·zoom.us, https만)가 있을 때만 [회의 참석]. 캘린더 연동 전이라 시연 메뉴로 호출 | `main.js` |
 | UI-008 예외 안내 | 네트워크 끊김·복구를 감지해 오류/복구 말풍선 | `renderer.js`, `main.js` |
 | 말풍선 버튼 보안 | 버튼 동작은 main이 id로 보관, 렌더러는 id만 전달 → 렌더러가 임의 주소를 열 수 없음 | `main.js` |
 | SFR-007 ②④ 로컬 타이머 | 메인 프로세스 타이머 → 숨겨져도 동작, 끝나면 말풍선+알림음. 전체화면 중에는 OS 알림 | `main/timers.js` |
-| SER-001 | `contextIsolation`, `nodeIntegration:false`, `sandbox`, preload 허용 채널만, CSP | `preload.js`, `index.html` |
+| SER-001 | `contextIsolation`, `nodeIntegration:false`, `sandbox`, preload 허용 채널만, 설정 창 IPC는 보낸 창 확인, CSP | `preload.js`, `settings-preload.js`, `renderer/index.html`, `settings/index.html` |
 | TER-001 환경 | 모니터·배율·작업 표시줄 변경, 절전 복귀 시 재배치. 한글 조합 중 Enter 무시 | `main.js`, `renderer.js` |
 | COR-001 | 입력 연속 제출 0.8초 디바운스 | `renderer.js` |
 
@@ -105,7 +109,8 @@ git push origin v1.0.2
 scripts/        release.mjs (버전 확인·해시·웹사이트 등록 도구)
 src/main/       메인 프로세스 (창·트레이·단축키·타이머·전체화면 감지·업데이트 확인)
 src/preload/    렌더러에 노출하는 최소 API
-src/renderer/   위젯 화면 (캐릭터 상태머신, 말풍선, 입력창, 기본 캐릭터 그림)
+src/renderer/   위젯 화면 (캐릭터 상태머신, 시메지 동작, 말풍선, 입력창, 기본 캐릭터 그림)
+src/settings/   설정 창 화면 (UI-006)
 assets/         아이콘, frames/ (캐릭터 PNG 프레임 — frames/README.md 참고)
 demo/           브라우저 백업 데모 (Electron 없이 같은 렌더러 코드 실행)
 ```
@@ -115,7 +120,7 @@ demo/           브라우저 백업 데모 (Electron 없이 같은 렌더러 코
 - **Gemini 파싱·Calendar 연동**: `src/main/main.js`의 `handleChat()`. 지금은 로컬 타이머만 처리하고 나머지는 안내 문구를 돌려줍니다. 응답 형식은 `{ type: 'notify'|'error', text, actions? }`입니다.
 - **일정 알림 엔진**: Calendar 일정을 읽어 5분·10분 전에 `showScheduleAlert({ title, minutesBefore, meetingUrl })`만 호출하면 됩니다. 말풍선·버튼·전체화면 중 OS 알림은 이미 처리됩니다.
 - **시연 메뉴 끄기**: 정식 배포 전 `config.js`의 `DEMO_MENU`를 `false`로.
-- **설정 화면(UI-006)·구글 로그인(UI-005)**: 트레이 메뉴에 자리만 있습니다(비활성).
+- **구글 로그인(UI-005)**: 아직 자리만 있습니다. 설정 창(`src/settings/`)에 계정 항목을 추가하면 됩니다.
 - **safeStorage**: `settings.json`에는 비밀 값을 두지 않습니다. API Key·토큰은 별도 모듈로 암호화 보관합니다 (DAR-001).
 
 ## 확정이 필요한 값 (`TODO(확정 필요)`)

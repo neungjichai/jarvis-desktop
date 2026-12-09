@@ -1,12 +1,19 @@
-// 캐릭터 위젯 렌더러 (UI-001 + 말풍선)
-// 상태 6종: walk(걷기) sit(앉기) pet(쓰다듬기) notify(알림) thinking(응답 중) error(오류)
+// 캐릭터 위젯 렌더러 (UI-001 + 말풍선 + 시메지 동작)
+// 상태: walk(걷기) sit(앉기) pet(쓰다듬기) notify(알림) thinking(응답 중) error(오류)
+//       + drag(잡혀 있음) fall(떨어지는 중) — 시메지 동작, 설정에서 켜고 끈다
 // 말풍선이 떠 있는 동안·응답 중·마우스를 올린 동안에는 이동을 멈춘다 (SFR-001).
 (() => {
   const api = window.jarvis;
-  const SIZE = 128;
-  const SPEED = 55; // px/s
+  const BASE = 128; // 캔버스 그림 해상도(px). 화면 크기는 설정의 캐릭터 크기(%)로 늘이고 줄인다
   const FRAME_FPS = 8; // PNG 프레임 재생 속도
   const WALK_PROB = { often: 0.75, sometimes: 0.35, never: 0 };
+  const WALK_SPEED = { slow: 30, normal: 55, fast: 90 }; // px/s (100% 크기 기준)
+  // 시메지 동작
+  const DRAG_START_PX = 6; // 이만큼 움직여야 클릭이 아니라 잡기로 본다
+  const GRAVITY = 2600; // px/s²
+  const MAX_THROW = 2400; // px/s
+  // drag·fall 전용 그림이 없을 때 대신 쓰는 상태 (팔을 든 모습 / 어지러운 눈)
+  const FALLBACK_STATE = { drag: 'notify', fall: 'error' };
 
   const stage = document.getElementById('stage');
   const charEl = document.getElementById('character');
@@ -21,12 +28,20 @@
   const inputEl = document.getElementById('chat-input');
   const inputTail = inputForm.querySelector('.bubble-tail');
 
-  let settings = { moveFrequency: 'sometimes' };
-  let bubbleAutoCloseMs = 8000;
+  let settings = {
+    moveFrequency: 'sometimes', walkSpeed: 'normal', characterScale: 100,
+    dragEnabled: true, throwEnabled: true, bubbleAutoCloseSec: 8, soundEnabled: true,
+  };
+  let size = BASE; // 화면에 보이는 캐릭터 크기(px)
   const images = {}; // state -> HTMLImageElement[]
 
   const S = {
-    x: Math.max(0, Math.random() * (window.innerWidth - SIZE)),
+    x: Math.max(0, Math.random() * (window.innerWidth - BASE)),
+    y: 0, // 작업 표시줄(창 아래쪽)에서 떠 있는 높이 — 잡거나 던졌을 때만 0보다 크다
+    vx: 0,
+    vy: 0, // 위쪽이 +
+    mode: 'ground', // ground | drag | fall
+    bounced: false,
     dir: Math.random() < 0.5 ? 1 : -1,
     behavior: 'sit',
     behaviorUntil: 0,
@@ -37,8 +52,25 @@
     bubble: null, // { type, timer }
   };
 
+  // ---------- 설정 반영 ----------
+  function applySettings(s) {
+    settings = { ...settings, ...s };
+    size = Math.round((BASE * (settings.characterScale || 100)) / 100);
+    charEl.style.width = `${size}px`;
+    charEl.style.height = `${size}px`;
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+    S.x = clamp(S.x, 0, Math.max(0, window.innerWidth - size));
+    if (S.bubble) scheduleAutoClose(); // 바뀐 자동 닫힘 시간을 바로 적용
+  }
+
+  const bubbleAutoCloseMs = () => Math.max(1, Number(settings.bubbleAutoCloseSec) || 8) * 1000;
+  const groundHeight = () => stage.clientHeight;
+
   // ---------- 상태 결정 ----------
   function currentState(now) {
+    if (S.mode === 'drag') return 'drag';
+    if (S.mode === 'fall') return 'fall';
     if (S.bubble && S.bubble.type === 'error') return 'error';
     if (S.waiting) return 'thinking';
     if (S.bubble) return 'notify';
@@ -61,17 +93,18 @@
 
   // ---------- 그리기 ----------
   function drawCharacter(state, tSec) {
-    const frames = images[state];
+    let frames = images[state];
+    if (!(frames && frames.length) && FALLBACK_STATE[state]) frames = images[FALLBACK_STATE[state]];
     if (frames && frames.length) {
       const img = frames[Math.floor(tSec * FRAME_FPS) % frames.length];
-      ctx.clearRect(0, 0, SIZE, SIZE);
+      ctx.clearRect(0, 0, BASE, BASE);
       ctx.save();
       // 프레임 이미지는 왼쪽을 바라보는 것으로 가정 (Shimeji-ee 관례)
-      if (S.dir > 0) { ctx.translate(SIZE, 0); ctx.scale(-1, 1); }
-      if (img.complete) ctx.drawImage(img, 0, 0, SIZE, SIZE);
+      if (S.dir > 0) { ctx.translate(BASE, 0); ctx.scale(-1, 1); }
+      if (img.complete) ctx.drawImage(img, 0, 0, BASE, BASE);
       ctx.restore();
     } else {
-      window.JarvisSprite.draw(ctx, state, tSec, S.dir);
+      window.JarvisSprite.draw(ctx, FALLBACK_STATE[state] || state, tSec, S.dir);
     }
   }
 
@@ -83,36 +116,195 @@
   function placeBubble(el, tail) {
     const W = window.innerWidth;
     const bw = el.offsetWidth;
-    const center = S.x + SIZE / 2;
+    const center = S.x + size / 2;
     const left = clamp(center - bw / 2, 8, Math.max(8, W - bw - 8));
     el.style.left = `${left}px`;
+    el.style.bottom = `${Math.round(size + 8 + S.y)}px`;
     tail.style.left = `${clamp(center - left, 18, bw - 18)}px`;
   }
 
   // ---------- 메인 루프 ----------
   let last = performance.now();
   function tick(now) {
-    const dt = Math.min((now - last) / 1000, 0.1);
+    const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     const W = window.innerWidth;
 
-    if (now > S.behaviorUntil) pickBehavior(now);
+    if (S.mode === 'fall') stepFall(dt, now, W);
+    if (S.mode === 'ground' && now > S.behaviorUntil) pickBehavior(now);
     const state = currentState(now);
 
     if (state === 'walk' && !S.hover) {
-      S.x += S.dir * SPEED * dt;
+      const speed = (WALK_SPEED[settings.walkSpeed] ?? WALK_SPEED.normal) * (size / BASE);
+      S.x += S.dir * speed * dt;
       if (S.x <= 0) { S.x = 0; S.dir = 1; }
-      if (S.x >= W - SIZE) { S.x = W - SIZE; S.dir = -1; }
+      if (S.x >= W - size) { S.x = W - size; S.dir = -1; }
     }
-    S.x = clamp(S.x, 0, Math.max(0, W - SIZE));
+    S.x = clamp(S.x, 0, Math.max(0, W - size));
 
-    charEl.style.transform = `translateX(${Math.round(S.x)}px)`;
+    charEl.style.transform = `translate(${Math.round(S.x)}px, ${-Math.round(S.y)}px)`;
     drawCharacter(state, now / 1000);
     if (S.bubble) placeBubble(bubbleEl, bubbleTail);
     if (S.inputOpen) placeBubble(inputForm, inputTail);
 
     requestAnimationFrame(tick);
   }
+
+  // ---------- 시메지 동작: 잡기·던지기·떨어지기 ----------
+  let press = null; // 누르고 있는 동안의 정보
+  let suppressClick = false; // 끌고 난 뒤의 click은 쓰다듬기로 치지 않는다
+
+  function stagePoint(clientX, clientY) {
+    const r = stage.getBoundingClientRect();
+    return { x: clientX - r.left, fromBottom: r.bottom - clientY };
+  }
+
+  function startDrag() {
+    press.dragging = true;
+    press.dragStartAt = performance.now();
+    S.mode = 'drag';
+    S.vx = 0;
+    S.vy = 0;
+    closeInput(); // 입력 중이었다면 포커스를 원래 창으로 돌려준다
+    charEl.classList.add('dragging');
+    charEl.classList.remove('hover');
+    setIgnore(false);
+    api.setDragMode(true); // 창을 화면 높이로 늘린다
+  }
+
+  function moveDragTo(clientX, clientY) {
+    const p = stagePoint(clientX, clientY);
+    S.x = clamp(p.x - press.offX, 0, Math.max(0, window.innerWidth - size));
+    S.y = clamp(p.fromBottom - press.offBottom, 0, Math.max(0, groundHeight() - size));
+    const now = performance.now();
+    press.samples.push({ t: now, x: S.x, y: S.y });
+    while (press.samples.length > 2 && now - press.samples[0].t > 100) press.samples.shift();
+    if (press.samples.length >= 2) {
+      const dx = S.x - press.samples[press.samples.length - 2].x;
+      if (Math.abs(dx) > 1) S.dir = dx > 0 ? 1 : -1;
+    }
+  }
+
+  function endDrag() {
+    charEl.classList.remove('dragging');
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    let vx = 0;
+    let vy = 0;
+    // 놓기 직전 100ms 동안의 움직임만 본다 (멈췄다가 놓으면 던지지 않고 떨어지기만)
+    const now = performance.now();
+    const s = press.samples.filter((p) => now - p.t <= 100);
+    if (settings.throwEnabled && s.length >= 2) {
+      const a = s[0];
+      const b = s[s.length - 1];
+      const dt = (b.t - a.t) / 1000;
+      if (dt > 0.008) {
+        vx = clamp((b.x - a.x) / dt, -MAX_THROW, MAX_THROW);
+        vy = clamp((b.y - a.y) / dt, -MAX_THROW, MAX_THROW);
+      }
+    }
+    S.vx = vx;
+    S.vy = vy;
+    S.bounced = false;
+    if (S.y <= 0 && Math.abs(vx) < 50 && vy <= 0) land(performance.now());
+    else S.mode = 'fall';
+  }
+
+  function stepFall(dt, now, W) {
+    const H = groundHeight();
+    S.vy -= GRAVITY * dt;
+    S.vx *= 1 - Math.min(0.9, 0.8 * dt); // 공기 저항
+    S.x += S.vx * dt;
+    S.y += S.vy * dt;
+    if (S.x < 0) { S.x = 0; S.vx = -S.vx * 0.5; }
+    if (S.x > W - size) { S.x = W - size; S.vx = -S.vx * 0.5; }
+    if (S.y > H - size) { S.y = H - size; S.vy = -Math.abs(S.vy) * 0.3; }
+    if (Math.abs(S.vx) > 30) S.dir = S.vx > 0 ? 1 : -1;
+    if (S.y <= 0) {
+      S.y = 0;
+      if (!S.bounced && S.vy < -900) {
+        S.bounced = true; // 세게 떨어지면 한 번 통통
+        S.vy = -S.vy * 0.25;
+        S.vx *= 0.6;
+      } else {
+        land(now);
+      }
+    }
+  }
+
+  function land(now) {
+    S.mode = 'ground';
+    S.y = 0;
+    S.vx = 0;
+    S.vy = 0;
+    S.behavior = 'sit'; // 착지하면 잠깐 앉아 쉰다
+    S.behaviorUntil = now + 2500;
+    api.setDragMode(false); // 창을 원래 높이로
+    setIgnore(true); // 다음 마우스 이동 때 다시 판정
+  }
+
+  /** 끌기·낙하를 바로 끝내고 바닥에 내려놓는다 (숨김·단축키 등) */
+  function cancelDrag() {
+    press = null;
+    charEl.classList.remove('dragging');
+    if (S.mode !== 'ground') land(performance.now());
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !settings.dragEnabled) return;
+    // 다른 포인터(손가락·펜)로 끄는 중이면 무시한다 — 끌기 상태가 덮어써져 멈추지 않게.
+    // 끌기 전의 누름(놓음을 못 받고 남은 것 포함)은 새 누름으로 바꾼다.
+    if (press && press.dragging && press.id !== e.pointerId) return;
+    const r = charEl.getBoundingClientRect();
+    press = {
+      id: e.pointerId,
+      sx: e.clientX,
+      sy: e.clientY,
+      offX: e.clientX - r.left,
+      offBottom: r.bottom - e.clientY,
+      dragging: false,
+      samples: [],
+    };
+    // 떨어지는 도중에 잡으면 바로 다시 잡는다
+    if (S.mode === 'fall') startDrag();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* 이미 놓음 */ }
+  });
+
+  // 창 크기가 바뀌면(잡는 순간 창을 늘림) Chromium이 포인터 캡처를 놓는다.
+  // 그래서 캔버스가 아니라 창 전체에서 움직임을 받고, 손을 뗐는지는 버튼 상태로 판단한다.
+  window.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.id) return;
+    // 창 밖에서 놓아 pointerup을 못 받은 경우: 버튼이 떼어진 이동이 연달아 오면 놓은 것으로 본다.
+    // (창 크기가 바뀐 직후 Chromium이 커서 위치를 맞추려고 버튼 0인 이동을 보내는 경우가 있어,
+    //  끌기 시작 후 300ms 동안과 처음 한 번은 무시)
+    if ((e.buttons & 1) === 0) {
+      // 창을 늘린 직후 잠깐은 버튼 상태를 믿지 않는다
+      if (press.dragging && performance.now() - press.dragStartAt < 300) return;
+      press.releasedMoves = (press.releasedMoves || 0) + 1;
+      if (press.releasedMoves >= 2) onPointerEnd(e);
+      return;
+    }
+    press.releasedMoves = 0;
+    if (!press.dragging) {
+      if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) < DRAG_START_PX) return;
+      startDrag();
+    }
+    moveDragTo(e.clientX, e.clientY);
+  }, true);
+
+  function onPointerEnd(e) {
+    if (!press || e.pointerId !== press.id) return;
+    if (press.dragging) endDrag();
+    press = null;
+  }
+  window.addEventListener('pointerup', onPointerEnd, true);
+  window.addEventListener('pointercancel', onPointerEnd, true);
+  canvas.addEventListener('lostpointercapture', (e) => {
+    // 아직 누르고 있으면 다시 잡는다 (실패해도 위의 창 전체 이벤트로 계속 끌 수 있다)
+    if (press && e.pointerId === press.id) {
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* 이미 놓음 */ }
+    }
+  });
 
   // ---------- 클릭 통과 제어 ----------
   let ignoring = true;
@@ -129,10 +321,11 @@
 
   function onCharacterPixel(x, y) {
     const r = canvas.getBoundingClientRect();
-    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom || !r.width) return false;
     try {
-      const px = Math.floor(x - r.left);
-      const py = Math.floor(y - r.top);
+      // 화면 크기와 캔버스 해상도(128)가 다를 수 있으므로 비율로 바꾼다
+      const px = clamp(Math.floor(((x - r.left) * BASE) / r.width), 0, BASE - 1);
+      const py = clamp(Math.floor(((y - r.top) * BASE) / r.height), 0, BASE - 1);
       return ctx.getImageData(px, py, 1, 1).data[3] > 16; // 투명 픽셀은 통과
     } catch {
       return true; // 캔버스가 오염되면 사각형 기준
@@ -140,6 +333,7 @@
   }
 
   document.addEventListener('mousemove', (e) => {
+    if (S.mode === 'drag') { setIgnore(false); return; } // 잡고 있는 동안은 계속 받는다
     const { clientX: x, clientY: y } = e;
     const overOff = S.hover && inside(offBtn, x, y);
     const overChar = overOff || onCharacterPixel(x, y);
@@ -153,18 +347,22 @@
   });
 
   document.addEventListener('mouseleave', () => {
+    if (S.mode === 'drag') return;
     S.hover = false;
     charEl.classList.remove('hover');
     setIgnore(true);
   });
 
   // ---------- 캐릭터 상호작용 ----------
-  // 클릭: 쓰다듬기 / 더블클릭: 대화 입력 (TODO(확정 필요): 위젯 클릭 동작)
+  // 클릭: 쓰다듬기 / 더블클릭: 대화 입력 / 누른 채 끌기: 들어 올리기 (TODO(확정 필요): 위젯 클릭 동작)
   canvas.addEventListener('click', () => {
+    if (suppressClick || S.mode !== 'ground') return;
     S.pettingUntil = performance.now() + 1600;
     spawnHearts();
   });
-  canvas.addEventListener('dblclick', () => openInput());
+  canvas.addEventListener('dblclick', () => {
+    if (S.mode === 'ground') openInput();
+  });
 
   offBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -181,8 +379,8 @@
       const h = document.createElement('span');
       h.className = 'heart';
       h.textContent = '♥';
-      h.style.left = `${S.x + 40 + Math.random() * 48}px`;
-      h.style.bottom = `${100 + Math.random() * 16}px`;
+      h.style.left = `${S.x + size * 0.31 + Math.random() * size * 0.375}px`;
+      h.style.bottom = `${S.y + size * 0.78 + Math.random() * 16}px`;
       h.style.animationDelay = `${i * 140}ms`;
       stage.appendChild(h);
       setTimeout(() => h.remove(), 1500);
@@ -204,7 +402,7 @@
       // 마우스를 올려 읽는 중이면 조금 더 기다린다
       if (bubbleEl.matches(':hover')) scheduleAutoClose();
       else closeBubble();
-    }, bubbleAutoCloseMs);
+    }, bubbleAutoCloseMs());
   }
 
   /** @param {{type?: 'notify'|'error', text: string, actions?: {label: string, action: string}[], sound?: boolean}} b */
@@ -228,7 +426,7 @@
     bubbleEl.classList.remove('hidden');
     placeBubble(bubbleEl, bubbleTail);
     scheduleAutoClose();
-    if (b.sound) beep();
+    if (b.sound && settings.soundEnabled !== false) beep();
   }
 
   bubbleEl.addEventListener('click', (e) => {
@@ -315,8 +513,12 @@
     charEl.classList.add('pop');
   });
   api.on('bubble:show', showBubble);
-  api.on('input:open', openInput);
-  api.on('settings:changed', (s) => { settings = s; S.behaviorUntil = 0; });
+  api.on('input:open', () => {
+    cancelDrag(); // 끌거나 떨어지는 중이어도 단축키를 누르면 내려놓고 입력창을 연다
+    openInput();
+  });
+  api.on('widget:cancel-drag', cancelDrag);
+  api.on('settings:changed', (s) => { applySettings(s); S.behaviorUntil = 0; });
   api.on('widget:thinking', (ms) => {
     closeBubble();
     S.waiting = true;
@@ -328,13 +530,14 @@
   window.addEventListener('online', () => api.networkChanged(true));
 
   window.addEventListener('resize', () => {
-    S.x = clamp(S.x, 0, Math.max(0, window.innerWidth - SIZE));
+    S.x = clamp(S.x, 0, Math.max(0, window.innerWidth - size));
   });
 
   // ---------- 시작 ----------
+  api.setIgnoreMouse(true); // 다시 로드된 경우에도 클릭 통과 상태에서 시작한다
+  applySettings(settings);
   api.init().then((init) => {
-    settings = init.settings;
-    bubbleAutoCloseMs = init.bubbleAutoCloseMs;
+    applySettings(init.settings || {});
     for (const [state, urls] of Object.entries(init.frames || {})) {
       images[state] = urls.map((url) => {
         const img = new Image();

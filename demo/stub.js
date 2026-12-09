@@ -38,14 +38,22 @@
     return ms ? { ms, label: parts.join(' ') } : null;
   }
 
+  // main/settings.js DEFAULTS와 같은 값 (이동 빈도만 시연용으로 '자주')
+  const demoSettings = {
+    moveFrequency: 'often', walkSpeed: 'normal', characterScale: 100,
+    dragEnabled: true, throwEnabled: true, bubbleAutoCloseSec: 8, soundEnabled: true,
+    hotkey: 'Control+Alt+J', autoLaunch: false,
+  };
+
   window.jarvis = {
     init: async () => ({
-      settings: { moveFrequency: 'often', hotkey: 'Control+Alt+J', autoLaunch: false },
+      settings: { ...demoSettings },
       frames: {},
-      bubbleAutoCloseMs: 8000,
       characterSize: 128,
     }),
     setIgnoreMouse: () => {},
+    // 잡아서 옮기는 동안 위젯 영역을 작업 표시줄 위 전체 높이로 늘린다 (main의 widget:drag-mode 흉내)
+    setDragMode: (on) => { stage().classList.toggle('expanded', Boolean(on)); },
     hide: () => { stage().style.visibility = 'hidden'; },
     releaseFocus: () => {},
     networkChanged: (online) => bubble(online
@@ -87,7 +95,12 @@
       actions: [{ label: '다운로드', run: () => {} }],
     }),
     offline: () => window.jarvis.networkChanged(false),
-    freq: (f) => emit('settings:changed', { moveFrequency: f, hotkey: 'Control+Alt+J', autoLaunch: false }),
+    freq: (f) => { demoSettings.moveFrequency = f; emit('settings:changed', { ...demoSettings }); },
+    scale: (n) => {
+      demoSettings.characterScale = n;
+      stage().style.height = `${Math.round((128 * n) / 100) + 132}px`; // main/widget-window.js와 같은 규칙
+      emit('settings:changed', { ...demoSettings });
+    },
   };
 
   // Ctrl+Alt+J 흉내

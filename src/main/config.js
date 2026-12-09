@@ -23,15 +23,15 @@ module.exports = {
   SITE_URL:
     normalizeSiteUrl(process.env.JARVIS_SITE_URL) || normalizeSiteUrl(BUILD_INFO.siteUrl) || 'http://localhost:3000',
 
-  // 위젯 창 높이(px). 캐릭터 128 + 말풍선 공간.
-  WIDGET_HEIGHT: 260,
+  // 캐릭터 기본 크기(px, 100%일 때). 설정의 캐릭터 크기(%)를 곱해 쓴다.
   CHARACTER_SIZE: 128,
+  // 위젯 창 높이 = 캐릭터 크기 + 말풍선 공간(px). 100%일 때 128 + 132 = 260.
+  BUBBLE_SPACE: 132,
 
-  // 기본 단축키 (설정 화면에서 변경 예정, UI-006)
+  // 기본 단축키 (설정 창에서 변경 가능, UI-006)
   DEFAULT_HOTKEY: 'Control+Alt+J',
 
-  // 말풍선 자동 닫힘 시간(ms). TODO(확정 필요): 화면설계서 9장 "알림창 자동 닫힘 시간"
-  BUBBLE_AUTO_CLOSE_MS: 8000,
+  // 말풍선 자동 닫힘 시간·알림음·캐릭터 크기·속도 등 사용자가 바꾸는 값은 settings.js의 DEFAULTS에 있다.
 
   // 전체화면 감지 주기(ms)
   FULLSCREEN_POLL_MS: 1000,

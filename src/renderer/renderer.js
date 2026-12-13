@@ -470,6 +470,12 @@
 
   // ---------- 대화 입력 말풍선 (UI-002 껍데기) ----------
   function openInput() {
+    // 이미 열려 있으면 쓰던 글을 지우지 않고 포커스만 (Shift+Q 같은 단축키를 입력 중에 눌러도 안전)
+    if (S.inputOpen) {
+      closeBubble(); // 입력 중에 뜬 말풍선이 입력창과 겹치지 않게
+      inputEl.focus();
+      return;
+    }
     closeBubble();
     S.inputOpen = true;
     inputEl.value = '';

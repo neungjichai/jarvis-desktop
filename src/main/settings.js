@@ -29,10 +29,9 @@ const DEFAULTS = {
   greeted: false, // 첫 실행 인사를 했는지
 };
 
-// Electron accelerator 중 설정 창에서 만들 수 있는 형식만 허용: 수식키 2개 이상 + 키 1개.
-// 수식키 1개(Ctrl+C, Ctrl+V, Alt+F4 등)는 다른 앱의 단축키를 Windows 전체에서 빼앗으므로 받지 않는다.
-const HOTKEY_RE = /^(?:(?:Control|Alt|Shift|Super)\+){2,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter|Plus|[-=[\];',./`\\])$/;
-const HOTKEY_RULE = 'Ctrl·Alt·Shift·Win 중 두 개 이상과 다른 키 하나를 함께 눌러요. (예: Ctrl+Alt+J)';
+// 단축키: 수식키(Ctrl·Alt·Shift·Win) 0~4개 + 키 1개. 설정 창에서 누른 키를 그대로 등록한다.
+// 예: F1, Q, Shift+Q, Ctrl+Alt+J, Insert, Num0, VolumeUp
+const HOTKEY_RE = /^(?:(?:Control|Alt|Shift|Super)\+){0,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter|Escape|Plus|PrintScreen|Capslock|Numlock|Scrolllock|num[0-9]|numdec|numadd|numsub|nummult|numdiv|VolumeUp|VolumeDown|VolumeMute|MediaPlayPause|MediaNextTrack|MediaPreviousTrack|MediaStop|[-=[\];',./`\\])$/;
 
 let cache = null;
 let lastSaveError = null; // 마지막 저장 실패 원인 (성공하면 null)
@@ -47,17 +46,37 @@ function intIn(v, min, max) {
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 }
 
-function isValidHotkey(v) {
-  if (typeof v !== 'string' || !HOTKEY_RE.test(v)) return false;
-  const mods = v.split('+').slice(0, -1);
-  return new Set(mods).size === mods.length; // 같은 수식키 반복 금지
+/**
+ * 단축키로 쓸 수 없는 이유를 돌려준다. 쓸 수 있으면 null.
+ * @param {unknown} v Electron accelerator (예: "Shift+Q")
+ */
+function hotkeyProblem(v) {
+  if (typeof v !== 'string' || !HOTKEY_RE.test(v)) return '지원하지 않는 키예요.';
+  const parts = v.split('+');
+  const key = parts.pop();
+  if (new Set(parts).size !== parts.length) return '같은 수식키가 두 번 들어 있어요.';
+  // Esc 하나만은 설정 창에서 '녹화 취소'에 쓰므로 받지 않는다 (Shift+Esc 등은 가능)
+  if (parts.length === 0 && key === 'Escape') return 'Esc 하나만은 단축키로 쓸 수 없어요.';
+  if (parts.includes('Shift') && /^(?:num[0-9]|numdec)$/.test(key)) {
+    return 'Shift+숫자패드는 Windows가 다른 키로 바꿔 보내서 동작하지 않아요.';
+  }
+  return null;
 }
 
-/** "Control+Alt+J" → "Ctrl+Alt+J" (화면 표시용) */
+function isValidHotkey(v) {
+  return hotkeyProblem(v) === null;
+}
+
+const KEY_LABELS = {
+  Control: 'Ctrl', Super: 'Win', Escape: 'Esc', Capslock: 'CapsLock', Numlock: 'NumLock', Scrolllock: 'ScrollLock',
+  numdec: 'Num.', numadd: 'Num+', numsub: 'Num-', nummult: 'Num*', numdiv: 'Num/',
+};
+
+/** "Control+Alt+J" → "Ctrl+Alt+J", "num1" → "Num1" (화면 표시용) */
 function hotkeyLabel(accelerator) {
   return String(accelerator || '')
     .split('+')
-    .map((k) => ({ Control: 'Ctrl', Super: 'Win' }[k] || k))
+    .map((k) => KEY_LABELS[k] || k.replace(/^num(\d)$/, 'Num$1'))
     .join('+');
 }
 
@@ -157,7 +176,7 @@ module.exports = {
   lastSaveOk,
   onChange,
   isValidHotkey,
-  HOTKEY_RULE,
+  hotkeyProblem,
   hotkeyLabel,
   DEFAULTS,
   MOVE_FREQUENCIES,

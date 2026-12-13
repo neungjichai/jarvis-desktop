@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'" />
+  <title>자비스 설정</title>
+  <link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <h1>자비스 설정</h1>
+      <p>바꾼 값은 바로 저장되고 캐릭터에 적용돼요.</p>
+    </header>
+
+    <!-- 캐릭터 -->
+    <section class="card">
+      <h2>캐릭터</h2>
+
+      <div class="row">
+        <label for="scale">크기</label>
+        <div class="control">
+          <input id="scale" type="range" min="60" max="150" step="10" />
+          <output id="scale-out" for="scale">100%</output>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="label">걷기 속도</span>
+        <div class="segmented" data-key="walkSpeed" role="radiogroup" aria-label="걷기 속도">
+          <button type="button" data-value="slow">느리게</button>
+          <button type="button" data-value="normal">보통</button>
+          <button type="button" data-value="fast">빠르게</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="label">돌아다니기</span>
+        <div class="segmented" data-key="moveFrequency" role="radiogroup" aria-label="돌아다니기">
+          <button type="button" data-value="often">자주</button>
+          <button type="button" data-value="sometimes">가끔</button>
+          <button type="button" data-value="never">안 함</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 시메지 동작 -->
+    <section class="card">
+      <h2>시메지 동작</h2>
+
+      <div class="row">
+        <label for="drag">마우스로 잡아서 옮기기</label>
+        <input id="drag" class="toggle" type="checkbox" data-key="dragEnabled" />
+      </div>
+      <div class="row">
+        <label for="throw">놓을 때 던지기</label>
+        <input id="throw" class="toggle" type="checkbox" data-key="throwEnabled" />
+      </div>
+      <p class="hint">캐릭터를 누른 채로 끌면 들어 올릴 수 있어요. 놓으면 작업 표시줄 위로 떨어지고, 던지기를 켜면 끌던 방향으로 날아가요.</p>
+    </section>
+
+    <!-- 말풍선·알림 -->
+    <section class="card">
+      <h2>말풍선 · 알림</h2>
+
+      <div class="row">
+        <label for="bubble-sec">말풍선 자동 닫힘</label>
+        <select id="bubble-sec"></select>
+      </div>
+      <div class="row">
+        <label for="sound">알림음</label>
+        <div class="control">
+          <button id="sound-test" type="button" class="link-btn">미리 듣기</button>
+          <input id="sound" class="toggle" type="checkbox" data-key="soundEnabled" />
+        </div>
+      </div>
+      <p class="hint">말풍선에 마우스를 올려 두면 닫히지 않고 기다려요.</p>
+    </section>
+
+    <!-- 단축키 -->
+    <section class="card">
+      <h2>단축키</h2>
+      <div class="row">
+        <span class="label">말 걸기</span>
+        <div class="control">
+          <kbd id="hotkey-view">Ctrl+Alt+J</kbd>
+          <button id="hotkey-change" type="button" class="btn">변경</button>
+        </div>
+      </div>
+      <p id="hotkey-msg" class="hint" aria-live="polite">[변경]을 누르고 원하는 키를 누르면 그 키가 그대로 단축키가 돼요. (예: F1, Q, Shift+Q, Ctrl+Alt+J)</p>
+    </section>
+
+    <!-- 일반 -->
+    <section class="card">
+      <h2>일반</h2>
+      <div class="row">
+        <label for="autolaunch">Windows 시작 시 자동 실행</label>
+        <input id="autolaunch" class="toggle" type="checkbox" data-key="autoLaunch" />
+      </div>
+      <p id="autolaunch-dev" class="hint hidden">지금은 개발 실행(npm start)이라 값만 저장돼요. 설치한 앱에서 적용돼요.</p>
+    </section>
+
+    <!-- 정보 -->
+    <section class="card">
+      <h2>정보</h2>
+      <div class="row">
+        <span class="label">앱 버전</span>
+        <span id="version" class="value">-</span>
+      </div>
+      <div class="row">
+        <span class="label">문제가 있나요?</span>
+        <button id="bug-report" type="button" class="btn">문의 / 버그 신고</button>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <button id="reset" type="button" class="btn ghost">모두 기본값으로</button>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="settings.js"></script>
+</body>
+</html>

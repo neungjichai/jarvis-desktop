@@ -24,7 +24,7 @@ function bugReportUrl() {
 }
 
 /**
- * @param {{ onShow: () => void, onOpenChat: () => void, onBugReport: () => void,
+ * @param {{ onShow: () => void, onOpenChat: () => void, onOpenSettings: () => void, onBugReport: () => void,
  *           onSettingsChange: (patch: object) => void, onQuit: () => void }} handlers
  */
 function createTray(handlers) {
@@ -36,7 +36,7 @@ function createTray(handlers) {
     const s = settings.get();
     const menu = Menu.buildFromTemplate([
       { label: '자비스 불러오기', click: handlers.onShow },
-      { label: `말 걸기  (${s.hotkey.replace('Control', 'Ctrl')})`, click: handlers.onOpenChat },
+      { label: `말 걸기  (${settings.hotkeyLabel(s.hotkey)})`, click: handlers.onOpenChat },
       { type: 'separator' },
       {
         label: '캐릭터 이동',
@@ -53,8 +53,8 @@ function createTray(handlers) {
         checked: s.autoLaunch,
         click: (item) => handlers.onSettingsChange({ autoLaunch: item.checked }),
       },
-      // TODO: 설정 화면(UI-006), 구글 로그인(UI-005)은 다음 단계
-      { label: '설정 (준비 중)', enabled: false },
+      // 설정 창 (UI-006). TODO: 구글 로그인(UI-005)은 다음 단계
+      { label: '설정…', click: handlers.onOpenSettings },
       { type: 'separator' },
       { label: '문의/버그 신고', click: handlers.onBugReport },
       { type: 'separator' },

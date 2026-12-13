@@ -1,7 +1,7 @@
 {
   "name": "jarvis-desktop",
   "productName": "HeyJarvis",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "비서 자비스 - 작업 표시줄 위를 걷는 데스크톱 캐릭터 비서",
   "main": "src/main/main.js",
   "author": "헤이 자비스",

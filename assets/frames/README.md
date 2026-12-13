@@ -10,6 +10,8 @@ frames/
   notify/    0.png ...               알림
   thinking/  0.png ...               응답 중
   error/     0.png ...               오류
+  drag/      0.png ...               (선택) 마우스로 잡혀 있음 — 없으면 알림(팔 든 모습)으로 대신
+  fall/      0.png ...               (선택) 떨어지는 중 — 없으면 오류(어지러운 눈)로 대신
 ```
 
 - 파일 이름 순서(숫자 정렬)대로 초당 8장 속도로 재생합니다 (`FRAME_FPS`, `src/renderer/renderer.js`).

@@ -55,6 +55,7 @@ html, body { background: transparent; }
   width: auto;
   pointer-events: none;
 }
+#stage.expanded { height: auto !important; top: 0; }
 #stage .character,
 #stage .bubble { pointer-events: auto; }
 

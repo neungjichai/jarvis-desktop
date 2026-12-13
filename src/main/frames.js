@@ -6,7 +6,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { ASSETS_DIR } = require('./config');
 
-const STATES = ['walk', 'sit', 'pet', 'notify', 'thinking', 'error'];
+// drag(잡혀 있음)·fall(떨어지는 중)은 선택. 없으면 기본 캐릭터 그림으로 대신한다 (renderer.js FALLBACK_STATE)
+const STATES = ['walk', 'sit', 'pet', 'notify', 'thinking', 'error', 'drag', 'fall'];
 
 function scanFrames() {
   const result = {};

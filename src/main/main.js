@@ -8,6 +8,7 @@ const {
 const settings = require('./settings');
 const config = require('./config');
 const { createWidgetWindow, layoutWidget } = require('./widget-window');
+const { openSettingsWindow, getSettingsWindow } = require('./settings-window');
 const { createTray, bugReportUrl } = require('./tray');
 const { startFullscreenWatcher } = require('./fullscreen-watcher');
 const { checkForUpdate } = require('./update-check');
@@ -18,6 +19,8 @@ let win = null;
 let tray = null;
 let stopFullscreenWatcher = () => {};
 let registeredHotkey = null;
+let hotkeySuspended = false; // 설정 창에서 새 단축키를 누르는 중
+let widgetExpanded = false; // 캐릭터를 잡아서 옮기는 중 (창을 화면 높이로 늘림)
 let rendererReady = false;
 const queuedBubbles = [];
 
@@ -38,13 +41,32 @@ function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
+function relayoutWidget() {
+  layoutWidget(win, { scale: settings.get().characterScale, expanded: widgetExpanded });
+}
+
+/**
+ * 끌기를 강제로 끝내고 창을 원래 높이·클릭 통과로 되돌린다.
+ * 끄는 중 숨김(OFF·전체화면), 렌더러 다시 로드·크래시 때 늘어난 투명 창이 화면 클릭을 막지 않게 한다.
+ */
+function resetDragState({ notifyRenderer = true } = {}) {
+  if (!win || win.isDestroyed()) return;
+  if (notifyRenderer) send('widget:cancel-drag');
+  if (widgetExpanded) {
+    widgetExpanded = false;
+    relayoutWidget();
+  }
+  win.setIgnoreMouseEvents(true, { forward: true });
+}
+
 function applyVisibility() {
   if (!win || win.isDestroyed()) return;
   const shouldHide = visibility.userHidden || visibility.autoHidden;
   if (shouldHide) {
+    resetDragState();
     if (win.isVisible()) win.hide();
   } else if (!win.isVisible()) {
-    layoutWidget(win);
+    relayoutWidget();
     win.showInactive(); // 사용자 작업 창의 포커스를 뺏지 않는다
   }
 }
@@ -140,7 +162,12 @@ function openChat() {
   send('input:open');
 }
 
-function registerHotkey(accelerator) {
+/**
+ * @param {string} accelerator
+ * @param {{ notify?: boolean }} [opts] notify=false면 실패해도 말풍선을 띄우지 않는다 (설정 창이 직접 안내)
+ * @returns {boolean} 등록 성공 여부
+ */
+function registerHotkey(accelerator, { notify = true } = {}) {
   if (registeredHotkey) globalShortcut.unregister(registeredHotkey);
   registeredHotkey = null;
   let ok = false;
@@ -151,12 +178,25 @@ function registerHotkey(accelerator) {
   }
   if (ok) {
     registeredHotkey = accelerator;
-  } else {
+  } else if (notify) {
     // 화면설계서 UI-006 예외: 단축키 충돌 시 안내
     showBubble({
       type: 'error',
-      text: `단축키 ${accelerator.replace('Control', 'Ctrl')}가 다른 프로그램과 겹쳐요. 트레이 메뉴의 [말 걸기]로 불러 주세요.`,
+      text: `${settings.hotkeyLabel(accelerator)} 단축키가 다른 프로그램과 겹쳐요. 트레이 [설정…]에서 다른 키로 바꾸거나 [말 걸기]로 불러 주세요.`,
     });
+  }
+  return ok;
+}
+
+/** 설정 창에서 새 단축키를 누르는 동안 기존 단축키를 잠시 끈다 (눌러도 대화창이 열리지 않게) */
+function setHotkeySuspended(on) {
+  if (on === hotkeySuspended) return;
+  hotkeySuspended = on;
+  if (on) {
+    if (registeredHotkey) globalShortcut.unregister(registeredHotkey);
+    registeredHotkey = null;
+  } else {
+    registerHotkey(settings.get().hotkey);
   }
 }
 
@@ -222,15 +262,85 @@ const demo = {
   },
 };
 
-// ---------- 설정 변경 ----------
+// ---------- 설정 변경 (트레이·설정 창 공용) ----------
+// 설정 창에서 바꿀 수 있는 항목. greeted 같은 내부 값은 받지 않는다.
+const EDITABLE_KEYS = [
+  'moveFrequency', 'walkSpeed', 'characterScale', 'dragEnabled', 'throwEnabled',
+  'bubbleAutoCloseSec', 'soundEnabled', 'hotkey', 'autoLaunch',
+];
+
+function pickEditable(patch) {
+  const out = {};
+  if (patch && typeof patch === 'object') {
+    for (const k of EDITABLE_KEYS) if (k in patch) out[k] = patch[k];
+  }
+  return out;
+}
+
+function applyLoginItem(on) {
+  // 개발 실행(npm start)에서 켜면 로그인 때 Electron 기본 창이 뜨므로 설치본에서만 적용한다
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on });
+}
+
+function broadcastSettings(s) {
+  send('settings:changed', s);
+  const sw = getSettingsWindow();
+  if (sw) sw.webContents.send('settings:changed', s);
+}
+
+/**
+ * @param {object} patch
+ * @returns {{ ok: true, settings: object } | { ok: false, error: string, settings: object }}
+ */
 function applySettings(patch) {
   const before = settings.get();
-  const s = settings.update(patch);
-  if (s.hotkey !== before.hotkey) registerHotkey(s.hotkey);
-  if (s.autoLaunch !== before.autoLaunch) {
-    app.setLoginItemSettings({ openAtLogin: s.autoLaunch });
+  const clean = pickEditable(patch);
+  let error = null;
+
+  // 단축키가 안 되면 단축키만 원래대로 두고 나머지 항목은 적용한다 (모두 기본값으로 등)
+  if ('hotkey' in clean && clean.hotkey !== before.hotkey) {
+    const label = settings.hotkeyLabel(clean.hotkey);
+    const problem = settings.hotkeyProblem(clean.hotkey);
+    if (problem) {
+      error = `${label} 키는 쓸 수 없어요. ${problem}`;
+      delete clean.hotkey;
+    } else if (!registerHotkey(clean.hotkey, { notify: false })) {
+      registerHotkey(before.hotkey, { notify: false }); // 원래 단축키로 되돌린다
+      // Windows가 등록을 거절한 경우: 다른 프로그램이 쓰고 있거나 Windows가 예약한 키 (F12, Alt+Tab, Ctrl+Esc 등)
+      const why = /^(?:Shift\+)?F12$/.test(clean.hotkey) // F12·Shift+F12만 Windows 예약 (Ctrl+F12 등은 등록됨)
+        ? 'Windows가 예약해 둔 키라서'
+        : '다른 프로그램이나 Windows가 이미 쓰고 있어서';
+      error = `${label} 키는 ${why} 등록되지 않았어요. ${settings.hotkeyLabel(before.hotkey)} 키를 그대로 둘게요. 다른 키를 골라 주세요.`;
+      delete clean.hotkey;
+    }
   }
-  send('settings:changed', s);
+
+  const s = settings.update(clean);
+  if (!settings.lastSaveOk()) {
+    error = '설정을 파일에 저장하지 못했어요. 지금은 적용됐지만 앱을 다시 켜면 이전 값으로 돌아갈 수 있어요.';
+  }
+  if (s.autoLaunch !== before.autoLaunch) applyLoginItem(s.autoLaunch);
+  if (s.characterScale !== before.characterScale) relayoutWidget();
+  broadcastSettings(s);
+  return error ? { ok: false, error, settings: s } : { ok: true, settings: s };
+}
+
+function resetSettings() {
+  const defaults = pickEditable(settings.DEFAULTS);
+  return applySettings(defaults);
+}
+
+function openSettings() {
+  openSettingsWindow({
+    onClosed: () => {
+      setHotkeySuspended(false);
+      // 캐릭터 우클릭으로 열었으면 닫을 때 Windows가 위젯을 다시 활성화할 수 있다.
+      // 키 입력이 보이지 않는 위젯으로 가지 않게 원래 작업 창에 포커스를 돌려준다.
+      setTimeout(() => {
+        if (win && !win.isDestroyed() && win.isFocused()) win.blur();
+      }, 50);
+    },
+  });
 }
 
 // ---------- IPC ----------
@@ -239,6 +349,19 @@ function setupIpc() {
     if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
   });
   ipcMain.on('widget:hide', hideWidgetByUser);
+  ipcMain.on('widget:drag-mode', (e, on) => {
+    // 시메지 동작: 잡고 있는 동안·떨어지는 동안만 창을 작업 영역 전체 높이로 늘린다
+    if (!win || e.sender !== win.webContents) return;
+    const next = Boolean(on);
+    if (next === widgetExpanded) return;
+    widgetExpanded = next;
+    relayoutWidget();
+  });
+  ipcMain.on('widget:open-settings', (e) => {
+    // 캐릭터 우클릭 → 설정 창 (트레이 [설정…]과 같은 창, 이미 열려 있으면 앞으로)
+    if (!win || e.sender !== win.webContents) return;
+    openSettings();
+  });
   ipcMain.on('widget:release-focus', () => {
     // 입력을 끝내면 원래 작업 창으로 포커스를 돌려준다
     if (win && !win.isDestroyed() && win.isFocused()) win.blur();
@@ -262,28 +385,76 @@ function setupIpc() {
     return {
       settings: settings.get(),
       frames: scanFrames(),
-      bubbleAutoCloseMs: config.BUBBLE_AUTO_CLOSE_MS,
       characterSize: config.CHARACTER_SIZE,
     };
+  });
+
+  // ----- 설정 창 전용 (보낸 쪽이 설정 창일 때만 처리) -----
+  const fromSettingsWindow = (e) => {
+    const sw = getSettingsWindow();
+    return Boolean(sw) && e.sender === sw.webContents;
+  };
+  ipcMain.handle('settings:load', (e) => {
+    if (!fromSettingsWindow(e)) return null;
+    return {
+      settings: settings.get(),
+      defaults: { ...settings.DEFAULTS },
+      limits: {
+        scaleMin: settings.SCALE_MIN,
+        scaleMax: settings.SCALE_MAX,
+        bubbleSecMin: settings.BUBBLE_SEC_MIN,
+        bubbleSecMax: settings.BUBBLE_SEC_MAX,
+      },
+      version: app.getVersion(),
+      isPackaged: app.isPackaged,
+    };
+  });
+  ipcMain.handle('settings:update', (e, patch) => {
+    if (!fromSettingsWindow(e)) return { ok: false, error: '허용되지 않은 요청이에요.' };
+    return applySettings(patch);
+  });
+  ipcMain.handle('settings:reset', (e) => {
+    if (!fromSettingsWindow(e)) return { ok: false, error: '허용되지 않은 요청이에요.' };
+    return resetSettings();
+  });
+  ipcMain.on('settings:hotkey-recording', (e, on) => {
+    if (fromSettingsWindow(e)) setHotkeySuspended(Boolean(on));
+  });
+  ipcMain.on('settings:bug-report', (e) => {
+    if (fromSettingsWindow(e)) shell.openExternal(bugReportUrl());
   });
 }
 
 // ---------- 시작 ----------
 async function init() {
   setupIpc();
-  win = createWidgetWindow();
+  win = createWidgetWindow({ scale: settings.get().characterScale });
 
   win.once('ready-to-show', () => {
     applyVisibility();
     send('widget:pop');
   });
   win.on('closed', () => { win = null; });
-  // 렌더러가 다시 로드되면 준비 상태 초기화
-  win.webContents.on('did-start-loading', () => { rendererReady = false; });
+  // 렌더러가 다시 로드되거나 죽으면 준비 상태·끌기 상태 초기화
+  win.webContents.on('did-start-loading', () => {
+    rendererReady = false;
+    resetDragState({ notifyRenderer: false });
+  });
+  let crashReloads = 0;
+  win.webContents.on('render-process-gone', (_e, details) => {
+    rendererReady = false;
+    resetDragState({ notifyRenderer: false });
+    // 캐릭터를 다시 띄운다 (계속 죽으면 무한 반복하지 않게 3번까지만)
+    if (details.reason !== 'clean-exit' && crashReloads < 3 && win && !win.isDestroyed()) {
+      crashReloads += 1;
+      win.webContents.reload();
+    }
+  });
 
   tray = createTray({
     onShow: () => showWidget({ pop: true }),
     onOpenChat: openChat,
+    onOpenSettings: openSettings,
     onBugReport: () => shell.openExternal(bugReportUrl()),
     onSettingsChange: applySettings,
     onQuit: () => app.quit(),
@@ -291,20 +462,20 @@ async function init() {
   });
 
   registerHotkey(settings.get().hotkey);
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.get().autoLaunch });
+  applyLoginItem(settings.get().autoLaunch);
 
   // 첫 실행 인사
   if (!settings.get().greeted) {
-    const key = settings.get().hotkey.replace('Control', 'Ctrl');
+    const key = settings.hotkeyLabel(settings.get().hotkey);
     showBubble({
       type: 'notify',
-      text: `안녕하세요, 비서 자비스예요!\n${key}를 누르면 말을 걸 수 있어요.`,
+      text: `안녕하세요, 비서 자비스예요!\n${key} 키를 누르면 말을 걸 수 있어요.`,
     });
     settings.update({ greeted: true });
   }
 
   // 모니터 구성·배율·작업 표시줄 위치 변경, 절전 복귀 시 재배치 (TER-001)
-  const relayout = () => layoutWidget(win);
+  const relayout = () => relayoutWidget();
   screen.on('display-metrics-changed', relayout);
   screen.on('display-added', relayout);
   screen.on('display-removed', relayout);

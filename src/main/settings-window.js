@@ -1,4 +1,4 @@
-// 설정 창 (UI-006): 트레이 [설정]으로 연다. 한 번에 하나만 띄운다.
+// 설정 창 (UI-006): 트레이 [설정…] 또는 캐릭터 우클릭으로 연다. 한 번에 하나만 띄운다.
 // 바꾼 값은 저장 즉시 캐릭터에 반영된다 (main.js applySettings).
 const { BrowserWindow } = require('electron');
 const path = require('path');

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   hide: () => ipcRenderer.send('widget:hide'),
   setDragMode: (on) => ipcRenderer.send('widget:drag-mode', Boolean(on)),
   releaseFocus: () => ipcRenderer.send('widget:release-focus'),
+  openSettings: () => ipcRenderer.send('widget:open-settings'),
   submitChat: (text) => ipcRenderer.invoke('chat:submit', String(text)),
   bubbleAction: (action) => ipcRenderer.send('bubble:action', String(action)),
   networkChanged: (online) => ipcRenderer.send('network:changed', Boolean(online)),

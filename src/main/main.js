@@ -326,7 +326,16 @@ function resetSettings() {
 }
 
 function openSettings() {
-  openSettingsWindow({ onClosed: () => setHotkeySuspended(false) });
+  openSettingsWindow({
+    onClosed: () => {
+      setHotkeySuspended(false);
+      // 캐릭터 우클릭으로 열었으면 닫을 때 Windows가 위젯을 다시 활성화할 수 있다.
+      // 키 입력이 보이지 않는 위젯으로 가지 않게 원래 작업 창에 포커스를 돌려준다.
+      setTimeout(() => {
+        if (win && !win.isDestroyed() && win.isFocused()) win.blur();
+      }, 50);
+    },
+  });
 }
 
 // ---------- IPC ----------
@@ -342,6 +351,11 @@ function setupIpc() {
     if (next === widgetExpanded) return;
     widgetExpanded = next;
     relayoutWidget();
+  });
+  ipcMain.on('widget:open-settings', (e) => {
+    // 캐릭터 우클릭 → 설정 창 (트레이 [설정…]과 같은 창, 이미 열려 있으면 앞으로)
+    if (!win || e.sender !== win.webContents) return;
+    openSettings();
   });
   ipcMain.on('widget:release-focus', () => {
     // 입력을 끝내면 원래 작업 창으로 포커스를 돌려준다

@@ -153,6 +153,7 @@
   // ---------- 시메지 동작: 잡기·던지기·떨어지기 ----------
   let press = null; // 누르고 있는 동안의 정보
   let suppressClick = false; // 끌고 난 뒤의 click은 쓰다듬기로 치지 않는다
+  let lastDragEndAt = -Infinity; // 끌기를 끝낸 시각 (직후의 우클릭은 설정 창을 열지 않는다)
 
   function stagePoint(clientX, clientY) {
     const r = stage.getBoundingClientRect();
@@ -186,6 +187,7 @@
   }
 
   function endDrag() {
+    lastDragEndAt = performance.now();
     charEl.classList.remove('dragging');
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);
@@ -245,6 +247,7 @@
 
   /** 끌기·낙하를 바로 끝내고 바닥에 내려놓는다 (숨김·단축키 등) */
   function cancelDrag() {
+    if (press && press.dragging) lastDragEndAt = performance.now();
     press = null;
     charEl.classList.remove('dragging');
     if (S.mode !== 'ground') land(performance.now());
@@ -354,7 +357,18 @@
   });
 
   // ---------- 캐릭터 상호작용 ----------
-  // 클릭: 쓰다듬기 / 더블클릭: 대화 입력 / 누른 채 끌기: 들어 올리기 (TODO(확정 필요): 위젯 클릭 동작)
+  // 클릭: 쓰다듬기 / 더블클릭: 대화 입력 / 누른 채 끌기: 들어 올리기 / 우클릭: 설정 창
+  // (TODO(확정 필요): 위젯 클릭 동작)
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // 캐릭터 그림 위에서, 바닥에 있을 때만.
+    // 끌거나 떨어지는 중, 왼쪽 버튼·손가락으로 누르고 있는 중(터치 길게 누르기 포함),
+    // 끌기를 막 끝낸 직후(오른쪽 버튼을 나중에 뗀 경우)에는 무시한다.
+    if (S.mode !== 'ground' || press || performance.now() - lastDragEndAt < 300) return;
+    if (!onCharacterPixel(e.clientX, e.clientY)) return;
+    closeInput(false); // 포커스는 곧 열릴 설정 창이 가져간다
+    api.openSettings();
+  });
   canvas.addEventListener('click', () => {
     if (suppressClick || S.mode !== 'ground') return;
     S.pettingUntil = performance.now() + 1600;

@@ -29,11 +29,9 @@ const DEFAULTS = {
   greeted: false, // 첫 실행 인사를 했는지
 };
 
-// 단축키: 수식키(Ctrl·Alt·Shift·Win) 0~4개 + 키 1개. 설정 창에서 누른 키 그대로 등록한다.
-// 예: F1, Shift+Q, Ctrl+Alt+J, Insert, Num0
-const HOTKEY_RE = /^(?:(?:Control|Alt|Shift|Super)\+){0,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter|Plus|PrintScreen|Scrolllock|num[0-9]|numdec|numadd|numsub|nummult|numdiv|[-=[\];',./`\\])$/;
-// 수식키 없이 혼자 쓰면 모든 프로그램에서 그 글자를 칠 수 없게 되는 키 (글자·숫자·기호·띄어쓰기·Enter 등)
-const TYPING_KEY_RE = /^(?:[A-Z0-9]|Space|Backspace|Tab|Enter|Plus|num[0-9]|numdec|numadd|numsub|nummult|numdiv|[-=[\];',./`\\])$/;
+// 단축키: 수식키(Ctrl·Alt·Shift·Win) 0~4개 + 키 1개. 설정 창에서 누른 키를 그대로 등록한다.
+// 예: F1, Q, Shift+Q, Ctrl+Alt+J, Insert, Num0, VolumeUp
+const HOTKEY_RE = /^(?:(?:Control|Alt|Shift|Super)\+){0,4}(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Backspace|Tab|Enter|Escape|Plus|PrintScreen|Capslock|Numlock|Scrolllock|num[0-9]|numdec|numadd|numsub|nummult|numdiv|VolumeUp|VolumeDown|VolumeMute|MediaPlayPause|MediaNextTrack|MediaPreviousTrack|MediaStop|[-=[\];',./`\\])$/;
 
 let cache = null;
 let lastSaveError = null; // 마지막 저장 실패 원인 (성공하면 null)
@@ -57,12 +55,10 @@ function hotkeyProblem(v) {
   const parts = v.split('+');
   const key = parts.pop();
   if (new Set(parts).size !== parts.length) return '같은 수식키가 두 번 들어 있어요.';
-  if (key === 'F12') return 'F12는 Windows가 디버거용으로 예약해 둔 키예요.';
+  // Esc 하나만은 설정 창에서 '녹화 취소'에 쓰므로 받지 않는다 (Shift+Esc 등은 가능)
+  if (parts.length === 0 && key === 'Escape') return 'Esc 하나만은 단축키로 쓸 수 없어요.';
   if (parts.includes('Shift') && /^(?:num[0-9]|numdec)$/.test(key)) {
     return 'Shift+숫자패드는 Windows가 다른 키로 바꿔 보내서 동작하지 않아요.';
-  }
-  if (parts.length === 0 && TYPING_KEY_RE.test(key)) {
-    return '글자·숫자·띄어쓰기 키 하나만으로는 쓸 수 없어요. 모든 프로그램에서 그 키를 칠 수 없게 돼요. Ctrl·Alt·Shift·Win과 함께 눌러 주세요.';
   }
   return null;
 }
@@ -72,7 +68,7 @@ function isValidHotkey(v) {
 }
 
 const KEY_LABELS = {
-  Control: 'Ctrl', Super: 'Win', Scrolllock: 'ScrollLock',
+  Control: 'Ctrl', Super: 'Win', Escape: 'Esc', Capslock: 'CapsLock', Numlock: 'NumLock', Scrolllock: 'ScrollLock',
   numdec: 'Num.', numadd: 'Num+', numsub: 'Num-', nummult: 'Num*', numdiv: 'Num/',
 };
 

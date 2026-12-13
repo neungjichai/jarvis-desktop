@@ -20,7 +20,7 @@
 
   // main/settings.js hotkeyLabel과 같은 규칙
   const KEY_LABELS = {
-    Control: 'Ctrl', Super: 'Win', Scrolllock: 'ScrollLock',
+    Control: 'Ctrl', Super: 'Win', Escape: 'Esc', Capslock: 'CapsLock', Numlock: 'NumLock', Scrolllock: 'ScrollLock',
     numdec: 'Num.', numadd: 'Num+', numsub: 'Num-', nummult: 'Num*', numdiv: 'Num/',
   };
   function hotkeyLabel(acc) {
@@ -113,56 +113,48 @@
   });
 
   // ---------- 단축키 녹화 ----------
+  // [변경]을 누른 뒤 누른 키를 그대로 단축키로 등록한다. (예: F1, Q, Shift+Q, Ctrl+Alt+J, 볼륨 키)
+  // 다른 프로그램에 영향을 주는 키는 막지 않고, 등록한 뒤 무엇이 달라지는지 안내만 한다.
   let recording = false;
+  let sawKeyWhileRecording = false; // 수식키만 눌렀다 뗐는지 판단용
   const KEY_NAMES = {
     Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
     Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert', Delete: 'Delete',
-    Backspace: 'Backspace', Tab: 'Tab', Enter: 'Enter', NumpadEnter: 'Enter',
+    Backspace: 'Backspace', Tab: 'Tab', Enter: 'Enter', NumpadEnter: 'Enter', Escape: 'Escape',
     Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
     Comma: ',', Period: '.', Slash: '/', Backquote: '`', Backslash: '\\',
-    ScrollLock: 'Scrolllock',
+    CapsLock: 'Capslock', NumLock: 'Numlock', ScrollLock: 'Scrolllock', PrintScreen: 'PrintScreen',
     NumpadDecimal: 'numdec', NumpadAdd: 'numadd', NumpadSubtract: 'numsub',
     NumpadMultiply: 'nummult', NumpadDivide: 'numdiv',
+    AudioVolumeUp: 'VolumeUp', AudioVolumeDown: 'VolumeDown', AudioVolumeMute: 'VolumeMute',
+    MediaPlayPause: 'MediaPlayPause', MediaTrackNext: 'MediaNextTrack',
+    MediaTrackPrevious: 'MediaPreviousTrack', MediaStop: 'MediaStop',
   };
-  // main/settings.js TYPING_KEY_RE와 같은 규칙 (혼자서는 등록 불가)
-  const TYPING_KEY = /^(?:[A-Z0-9]|Space|Backspace|Tab|Enter|num[0-9]|numdec|numadd|numsub|nummult|numdiv|[-=[\];',./`\\])$/;
-  const CHAR_KEY = /^(?:[A-Z0-9]|[-=[\];',./`\\])$/; // Shift와 누르면 대문자·기호가 되는 키
-  // 다른 프로그램에서 이동·선택·편집에 쓰는 키
-  const EDIT_KEY = /^(?:Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Space|Backspace|Tab|Enter)$/;
+  const MODIFIER_CODES = /^(?:Control|Alt|Shift|Meta|OS)(?:Left|Right)?$/;
+  const CHAR_KEY = /^(?:[A-Z0-9]|[-=[\];',./`\\]|num[0-9]|numdec|numadd|numsub|nummult|numdiv)$/; // 글자를 입력하는 키
+  const EDIT_KEY = /^(?:Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Space|Backspace|Tab|Enter|Escape|Capslock|Numlock|Scrolllock)$/;
+  const MEDIA_KEY = /^(?:Volume|Media)/;
   // Ctrl+글자 중 대부분의 프로그램이 쓰는 것
   const COMMON_CTRL = { A: '전체 선택', C: '복사', V: '붙여넣기', X: '잘라내기', Z: '되돌리기', Y: '다시 실행', S: '저장', F: '찾기', P: '인쇄', N: '새로 만들기', O: '열기', W: '창 닫기', T: '새 탭', R: '새로 고침' };
 
-  /** 쓸 수는 있지만 다른 프로그램 사용에 지장을 줄 수 있으면 경고 문구, 아니면 null */
-  function hotkeyWarning(mods, key) {
+  /** 등록은 하되, 다른 프로그램에서 달라지는 점이 있으면 알려줄 문구. 없으면 null */
+  function hotkeyNote(mods, key) {
     const label = hotkeyLabel([...mods, key].join('+'));
     const only = (m) => mods.length === 1 && mods[0] === m;
-    if (only('Shift') && CHAR_KEY.test(key)) {
-      return `${label} 키로 정하면 다른 프로그램에서 ${label} 키로 대문자·기호를 입력할 수 없게 돼요.`;
+    if (mods.length === 0 && CHAR_KEY.test(key)) return `모든 프로그램에서 ${label} 키를 칠 수 없게 돼요.`;
+    if (only('Shift') && CHAR_KEY.test(key)) return `다른 프로그램에서 ${label} 키로 대문자·기호를 입력할 수 없게 돼요.`;
+    if (only('Control') && COMMON_CTRL[key]) return `다른 프로그램의 ${label}(${COMMON_CTRL[key]}) 기능 대신 자비스가 열려요.`;
+    if (mods.length === 2 && mods.includes('Control') && mods.includes('Shift') && COMMON_CTRL[key]) {
+      return `다른 프로그램의 ${label} 키 기능 대신 자비스가 열려요.`;
     }
-    if (only('Control') && COMMON_CTRL[key]) {
-      return `${label} 키로 정하면 다른 프로그램의 ${label}(${COMMON_CTRL[key]}) 기능 대신 자비스가 열려요.`;
+    if (only('Alt') && key === 'Space') return `Windows의 ${label} 키(창 메뉴) 기능 대신 자비스가 열려요.`;
+    if (mods.length === 0 && /^(?:Enter|Space|Backspace|Tab)$/.test(key)) {
+      return `자비스 입력창을 포함한 모든 프로그램에서 ${label} 키가 동작하지 않아요.${key === 'Enter' ? ' 입력창에 쓴 글을 보낼 수 없게 돼요.' : ''}`;
     }
-    const isCtrlShift = mods.length === 2 && mods.includes('Control') && mods.includes('Shift');
-    if (isCtrlShift && COMMON_CTRL[key]) {
-      return `${label} 키로 정하면 다른 프로그램에서 ${label} 키 기능 대신 자비스가 열려요.`;
-    }
-    if (mods.length <= 1 && !mods.includes('Super') && EDIT_KEY.test(key)) {
-      return `${label} 키로 정하면 다른 프로그램에서 ${label} 키(이동·선택·편집)가 동작하지 않아요.`;
-    }
-    if (only('Alt') && (key === 'F4' || key === 'Tab' || key === 'Space')) {
-      return `${label} 키로 정하면 Windows의 ${label} 키 기능 대신 자비스가 열려요.`;
-    }
+    if (mods.length <= 1 && !mods.includes('Super') && EDIT_KEY.test(key)) return `다른 프로그램에서 ${label} 키가 원래대로 동작하지 않아요.`;
+    if (MEDIA_KEY.test(key)) return `${label} 키의 볼륨·재생 기능 대신 자비스가 열려요.`;
+    if (key === 'PrintScreen') return `${label} 키의 화면 캡처 기능 대신 자비스가 열려요.`;
     return null;
-  }
-
-  /** 누른 키를 뗄 때까지(최대 1초) 기다린다 — 확인창이 키 자동 반복으로 저절로 눌리지 않게 */
-  function waitKeyUp(code) {
-    return new Promise((resolve) => {
-      const done = () => { window.removeEventListener('keyup', onUp, true); clearTimeout(timer); resolve(); };
-      const onUp = (e) => { if (e.code === code) done(); };
-      const timer = setTimeout(done, 1000);
-      window.addEventListener('keyup', onUp, true);
-    });
   }
 
   function keyFromCode(code) {
@@ -195,12 +187,15 @@
 
   function startRecording() {
     recording = true;
+    sawKeyWhileRecording = false;
     api.setHotkeyRecording(true); // 기존 단축키를 눌러도 대화창이 열리지 않게
     $('hotkey-change').textContent = '취소';
     $('hotkey-change').classList.add('recording');
     $('hotkey-view').classList.add('recording');
     $('hotkey-view').textContent = '키를 누르세요…';
-    setMsg('새 단축키를 눌러 주세요. Esc를 누르면 취소돼요.');
+    setMsg('원하는 키를 누르세요. 누른 키가 그대로 단축키가 돼요. (Esc 하나만 누르면 취소)');
+    // 버튼에 포커스가 남아 있으면 Enter·Space가 [취소] 클릭과 섞인다 → 포커스를 뺀다
+    $('hotkey-change').blur();
   }
 
   function stopRecording() {
@@ -221,52 +216,100 @@
     }
   });
 
-  window.addEventListener('keydown', async (e) => {
+  /** 누른 키를 뗄 때까지(최대 1.5초) 기다린다 */
+  function waitKeyUp(code) {
+    return new Promise((resolve) => {
+      const done = () => { window.removeEventListener('keyup', onUp, true); clearTimeout(timer); resolve(); };
+      const onUp = (e) => { if (e.code === code) done(); };
+      const timer = setTimeout(done, 1500);
+      window.addEventListener('keyup', onUp, true);
+    });
+  }
+
+  /** 누른 키를 단축키로 등록한다 (code가 있으면 그 키를 뗀 뒤 저장) */
+  async function commit(mods, key, code) {
+    if (mods.includes('Shift') && /^(?:num[0-9]|numdec)$/.test(key)) {
+      // NumLock이 켜져 있으면 Windows가 Shift+숫자패드를 다른 키로 바꿔 보내 단축키가 눌리지 않는다
+      setMsg('Shift+숫자패드는 Windows가 다른 키로 바꿔 보내서 단축키로 동작하지 않아요. 다른 키를 눌러 주세요.', 'error');
+      return;
+    }
+    const accelerator = [...mods, key].join('+');
+    const label = hotkeyLabel(accelerator);
+    stopRecording();
+    if (current && accelerator === current.hotkey) {
+      setMsg('지금 쓰는 단축키와 같아요.');
+      return;
+    }
+    if (code) await waitKeyUp(code); // 키를 뗀 뒤 등록해야 자동 반복으로 대화창이 바로 열리지 않는다
+    const r = await save({ hotkey: accelerator }, `단축키를 ${label} 키로 바꿨어요`);
+    if (r && r.ok) {
+      const note = hotkeyNote(mods, key);
+      setMsg(note
+        ? `이제 ${label} 키를 누르면 말을 걸 수 있어요. 참고: ${note} 바꾸려면 다시 [변경]을 누르세요.`
+        : `이제 ${label} 키를 누르면 말을 걸 수 있어요.`, 'ok');
+    } else {
+      setMsg((r && r.error) || '바꾸지 못했어요.', 'error');
+    }
+  }
+
+  window.addEventListener('keydown', (e) => {
     if (!recording) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.repeat) return;
     const mods = modsOf(e);
     if (e.code === 'Escape' && mods.length === 0) {
       stopRecording();
       setMsg('변경을 취소했어요.');
       return;
     }
-    const key = keyFromCode(e.code);
-    if (!key) {
-      // 수식키만 누른 상태: 지금까지 누른 키를 보여준다
-      $('hotkey-view').textContent = mods.length ? `${hotkeyLabel(mods.join('+'))}+…` : '키를 누르세요…';
-      return;
-    }
-    if (mods.length === 0 && TYPING_KEY.test(key)) {
-      // 글자 키 하나만 등록하면 모든 프로그램에서 그 글자를 칠 수 없게 된다 → 계속 녹화하며 다시 받는다
-      setMsg(`${hotkeyLabel(key)} 하나만으로는 쓸 수 없어요. 모든 프로그램에서 그 키를 칠 수 없게 돼요. Ctrl·Alt·Shift·Win과 함께 누르거나 F1 같은 기능키를 눌러 주세요.`, 'error');
-      return;
-    }
-    if (key === 'F12') {
-      setMsg('F12는 Windows가 예약해 둔 키라 쓸 수 없어요. 다른 키를 눌러 주세요.', 'error');
-      return;
-    }
-    if (mods.includes('Shift') && /^(?:num[0-9]|numdec)$/.test(key)) {
-      setMsg('Shift+숫자패드는 Windows가 다른 키로 바꿔 보내서 동작하지 않아요. 다른 키를 눌러 주세요.', 'error');
-      return;
-    }
-    const accelerator = [...mods, key].join('+');
-    stopRecording();
-    if (current && accelerator === current.hotkey) {
-      setMsg('지금 쓰는 단축키와 같아요.');
-      return;
-    }
-    const warning = hotkeyWarning(mods, key);
-    if (warning) {
-      await waitKeyUp(e.code);
-      if (!window.confirm(`${warning}\n\n그래도 이 키로 바꿀까요?`)) {
-        setMsg('변경을 취소했어요.');
+    if (MODIFIER_CODES.test(e.code)) {
+      if (mods.length === 0) {
+        // 수식키 코드인데 수식키 상태가 꺼져 있음: 한/영·한자 키를 오른쪽 Alt·Ctrl로 보내는 키보드
+        sawKeyWhileRecording = true;
+        setMsg('이 키는 단축키로 등록할 수 없어요. 다른 키를 눌러 주세요. (한/영·한자·메뉴·Pause 키 등)', 'error');
         return;
       }
+      // 수식키만 누른 상태: 지금까지 누른 키를 보여준다
+      $('hotkey-view').textContent = `${hotkeyLabel(mods.join('+'))}+…`;
+      return;
     }
-    const r = await save({ hotkey: accelerator }, `단축키를 ${hotkeyLabel(accelerator)} 키로 바꿨어요`);
-    if (r && r.ok) setMsg(`이제 ${hotkeyLabel(accelerator)} 키를 누르면 말을 걸 수 있어요.`, 'ok');
-    else setMsg((r && r.error) || '바꾸지 못했어요.', 'error');
+    sawKeyWhileRecording = true;
+    if (e.code === 'PrintScreen') return; // Windows는 PrintScreen을 뗄 때만 알려준다 → keyup에서 처리
+    if (/^Numpad(?:\d|Decimal)$/.test(e.code) && !/^[0-9.]$/.test(e.key)) {
+      // NumLock이 꺼져 있거나 Shift와 함께 눌러 Windows가 이동 키로 바꿔 보낸 경우: 등록해도 눌리지 않는다
+      setMsg('숫자패드 숫자 키는 NumLock을 켜고 Shift 없이 눌러 주세요. (Shift+숫자패드는 Windows가 다른 키로 바꿔 보내서 단축키로 동작하지 않아요)', 'error');
+      return;
+    }
+    const key = keyFromCode(e.code);
+    if (!key) {
+      setMsg('이 키는 단축키로 등록할 수 없어요. 다른 키를 눌러 주세요. (한/영·한자·메뉴·Pause 키 등)', 'error');
+      return;
+    }
+    commit(mods, key, e.code);
+  }, true);
+
+  window.addEventListener('keyup', (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mods = modsOf(e);
+    if (e.code === 'PrintScreen') {
+      commit(mods, 'PrintScreen');
+      return;
+    }
+    if (MODIFIER_CODES.test(e.code)) {
+      if (mods.length > 0) {
+        $('hotkey-view').textContent = `${hotkeyLabel(mods.join('+'))}+…`; // 아직 누르고 있는 수식키
+        return;
+      }
+      $('hotkey-view').textContent = '키를 누르세요…';
+      // 수식키만 눌렀다가 모두 뗀 경우
+      if (!sawKeyWhileRecording) {
+        setMsg('Ctrl·Alt·Shift·Win만으로는 단축키를 만들 수 없어요(Windows 제한). 다른 키와 함께 눌러 주세요.', 'error');
+      }
+    }
+    if (mods.length === 0) sawKeyWhileRecording = false; // 모든 키를 뗐으면 다음 판단을 새로 한다
   }, true);
 
   // 창이 포커스를 잃으면 녹화를 멈춘다 (다른 창에서 누른 키가 잡히지 않게)

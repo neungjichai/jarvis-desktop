@@ -306,7 +306,11 @@ function applySettings(patch) {
       delete clean.hotkey;
     } else if (!registerHotkey(clean.hotkey, { notify: false })) {
       registerHotkey(before.hotkey, { notify: false }); // 원래 단축키로 되돌린다
-      error = `${label} 키는 다른 프로그램이 이미 쓰고 있어서 ${settings.hotkeyLabel(before.hotkey)} 키를 그대로 둘게요. 다른 키를 골라 주세요.`;
+      // Windows가 등록을 거절한 경우: 다른 프로그램이 쓰고 있거나 Windows가 예약한 키 (F12, Alt+Tab, Ctrl+Esc 등)
+      const why = /^(?:Shift\+)?F12$/.test(clean.hotkey) // F12·Shift+F12만 Windows 예약 (Ctrl+F12 등은 등록됨)
+        ? 'Windows가 예약해 둔 키라서'
+        : '다른 프로그램이나 Windows가 이미 쓰고 있어서';
+      error = `${label} 키는 ${why} 등록되지 않았어요. ${settings.hotkeyLabel(before.hotkey)} 키를 그대로 둘게요. 다른 키를 골라 주세요.`;
       delete clean.hotkey;
     }
   }

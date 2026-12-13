@@ -7,7 +7,7 @@
 ```bash
 npm install
 npm start          # 개발 실행
-npm run dist       # Windows 설치 파일 → dist/HeyJarvis-Setup-0.1.0.exe
+npm run dist       # Windows 설치 파일 → dist/HeyJarvis-Setup-1.0.0.exe
 ```
 
 - 단축키 **Ctrl+Alt+J**: 캐릭터 위에 입력 말풍선이 뜹니다. `3분 타이머 맞춰줘`, `10초 뒤 알려줘`가 지금 동작합니다.
@@ -81,7 +81,7 @@ Electron 실행에 문제가 생기면 **`demo/index.html`을 Chrome/Edge로 열
 | Secret | 값 |
 |---|---|
 | `SITE_URL` | 웹사이트 운영 주소 (`https://…`, 끝에 `/` 없이). 설치 파일 안에도 들어갑니다 |
-| `SYNC_SECRET` | 웹사이트 서버(Vercel)의 `SYNC_SECRET`과 같은 값 |
+| `SYNC_SECRET` | 웹사이트 서버(Netlify)의 `SYNC_SECRET`과 같은 값 |
 
 웹사이트 서버의 `GITHUB_REPO`는 **이 저장소**(`OWNER/REPO`)여야 합니다. 이 저장소는 공개여야 사용자가 설치 파일을 받을 수 있습니다.
 
@@ -100,7 +100,7 @@ git push origin v1.0.2
 - 태그 메시지가 없으면 GitHub 자동 생성 노트를 씁니다.
 - 웹사이트가 꺼져 있어 등록만 실패했다면: Actions → Release → **Run workflow**에 태그를 넣으면 등록만 다시 합니다.
 - 해결된 버그 연결은 웹사이트 관리자 화면(릴리스 관리)에서 합니다.
-- 로컬에서 도구만 시험: `node scripts/release.mjs check-tag v0.1.0`, `node scripts/release.mjs hash <파일>`
+- 로컬에서 도구만 시험: `node scripts/release.mjs check-tag v1.0.0`, `node scripts/release.mjs hash <파일>`
 
 ## 폴더 구조
 

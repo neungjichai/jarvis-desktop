@@ -182,7 +182,7 @@ function registerHotkey(accelerator, { notify = true } = {}) {
     // 화면설계서 UI-006 예외: 단축키 충돌 시 안내
     showBubble({
       type: 'error',
-      text: `단축키 ${settings.hotkeyLabel(accelerator)}가 다른 프로그램과 겹쳐요. 트레이 [설정]에서 다른 키로 바꾸거나 [말 걸기]로 불러 주세요.`,
+      text: `${settings.hotkeyLabel(accelerator)} 단축키가 다른 프로그램과 겹쳐요. 트레이 [설정…]에서 다른 키로 바꾸거나 [말 걸기]로 불러 주세요.`,
     });
   }
   return ok;
@@ -300,12 +300,13 @@ function applySettings(patch) {
   // 단축키가 안 되면 단축키만 원래대로 두고 나머지 항목은 적용한다 (모두 기본값으로 등)
   if ('hotkey' in clean && clean.hotkey !== before.hotkey) {
     const label = settings.hotkeyLabel(clean.hotkey);
-    if (!settings.isValidHotkey(clean.hotkey)) {
-      error = `${label}는 쓸 수 없는 조합이에요. ${settings.HOTKEY_RULE}`;
+    const problem = settings.hotkeyProblem(clean.hotkey);
+    if (problem) {
+      error = `${label} 키는 쓸 수 없어요. ${problem}`;
       delete clean.hotkey;
     } else if (!registerHotkey(clean.hotkey, { notify: false })) {
       registerHotkey(before.hotkey, { notify: false }); // 원래 단축키로 되돌린다
-      error = `${label}는 다른 프로그램이 이미 쓰고 있어서 ${settings.hotkeyLabel(before.hotkey)}를 그대로 둘게요. 다른 조합을 골라 주세요.`;
+      error = `${label} 키는 다른 프로그램이 이미 쓰고 있어서 ${settings.hotkeyLabel(before.hotkey)} 키를 그대로 둘게요. 다른 키를 골라 주세요.`;
       delete clean.hotkey;
     }
   }
@@ -464,7 +465,7 @@ async function init() {
     const key = settings.hotkeyLabel(settings.get().hotkey);
     showBubble({
       type: 'notify',
-      text: `안녕하세요, 비서 자비스예요!\n${key}를 누르면 말을 걸 수 있어요.`,
+      text: `안녕하세요, 비서 자비스예요!\n${key} 키를 누르면 말을 걸 수 있어요.`,
     });
     settings.update({ greeted: true });
   }

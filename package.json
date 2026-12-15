@@ -10,7 +10,8 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^33.2.0",

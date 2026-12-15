@@ -1,5 +1,5 @@
 // 사용자 설정 저장 (userData/settings.json).
-// 비밀 값(API Key, OAuth 토큰)은 여기 두지 않는다 → 다음 단계에서 safeStorage로 별도 보관 (DAR-001).
+// 비밀 값(API Key, OAuth 토큰)은 여기 두지 않는다 → secure-store.js가 safeStorage로 따로 보관한다 (DAR-001).
 const { app } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -23,6 +23,7 @@ const DEFAULTS = {
   // 말풍선·알림
   bubbleAutoCloseSec: 8, // TODO(확정 필요): 화면설계서 9장 "알림창 자동 닫힘 시간"
   soundEnabled: true,
+  calendarAlerts: true, // 구글 캘린더 일정 10분·5분 전 알림
   // 일반
   hotkey: DEFAULT_HOTKEY,
   autoLaunch: false,
@@ -94,7 +95,7 @@ function sanitize(raw, base = DEFAULTS) {
   if (scale !== null) s.characterScale = scale;
   const sec = intIn(raw.bubbleAutoCloseSec, BUBBLE_SEC_MIN, BUBBLE_SEC_MAX);
   if (sec !== null) s.bubbleAutoCloseSec = sec;
-  for (const k of ['dragEnabled', 'throwEnabled', 'soundEnabled', 'autoLaunch', 'greeted']) {
+  for (const k of ['dragEnabled', 'throwEnabled', 'soundEnabled', 'calendarAlerts', 'autoLaunch', 'greeted']) {
     if (typeof raw[k] === 'boolean') s[k] = raw[k];
   }
   if (typeof raw.hotkey === 'string' && isValidHotkey(raw.hotkey.trim())) s.hotkey = raw.hotkey.trim();
@@ -120,12 +121,12 @@ function pause(ms) {
 }
 
 /** 임시 파일에 쓰고 디스크에 내린 뒤 바꿔 끼운다. 백신·인덱서가 잠깐 잡고 있으면 몇 번 다시 시도한다. */
-function writeAtomic(file, text) {
+function writeAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   const fd = fs.openSync(tmp, 'w');
   try {
-    fs.writeSync(fd, text, null, 'utf8');
+    fs.writeFileSync(fd, data); // 문자열(UTF-8) 또는 Buffer
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -137,7 +138,7 @@ function writeAtomic(file, text) {
     } catch (err) {
       if (i >= 4 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
         // 바꿔 끼우기가 끝내 안 되면 직접 덮어쓰고 임시 파일은 지운다
-        fs.writeFileSync(file, text, 'utf8');
+        fs.writeFileSync(file, data);
         try { fs.unlinkSync(tmp); } catch { /* 이미 없음 */ }
         return;
       }
@@ -175,6 +176,7 @@ module.exports = {
   update,
   lastSaveOk,
   onChange,
+  writeAtomic,
   isValidHotkey,
   hotkeyProblem,
   hotkeyLabel,

@@ -416,14 +416,14 @@
       // 마우스를 올려 읽는 중이면 조금 더 기다린다
       if (bubbleEl.matches(':hover')) scheduleAutoClose();
       else closeBubble();
-    }, bubbleAutoCloseMs());
+    }, Math.max(bubbleAutoCloseMs(), S.bubble.keepMs));
   }
 
   /** @param {{type?: 'notify'|'error', text: string, actions?: {label: string, action: string}[], sound?: boolean}} b */
   function showBubble(b) {
     if (!b || !b.text) return;
     closeBubble();
-    S.bubble = { type: b.type === 'error' ? 'error' : 'notify', timer: null };
+    S.bubble = { type: b.type === 'error' ? 'error' : 'notify', timer: null, keepMs: (Number(b.keepSec) || 0) * 1000 };
     bubbleText.textContent = String(b.text); // HTML로 그리지 않는다
     bubbleActions.replaceChildren();
     for (const a of Array.isArray(b.actions) ? b.actions.slice(0, 3) : []) {

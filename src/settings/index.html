@@ -78,6 +78,64 @@
       <p class="hint">말풍선에 마우스를 올려 두면 닫히지 않고 기다려요.</p>
     </section>
 
+    <!-- 구글 캘린더 (UI-005) -->
+    <section class="card">
+      <h2>구글 캘린더</h2>
+      <div class="row">
+        <span id="cal-state" class="label">연결 안 됨</span>
+        <div class="control">
+          <button id="cal-open" type="button" class="btn hidden">일정 보기</button>
+          <button id="cal-disconnect" type="button" class="btn hidden">연결 해제</button>
+        </div>
+      </div>
+      <div class="row">
+        <label for="cal-alerts">일정 10분·5분 전 알림</label>
+        <input id="cal-alerts" class="toggle" type="checkbox" data-key="calendarAlerts" />
+      </div>
+      <p id="cal-msg" class="hint" aria-live="polite"></p>
+      <div class="row">
+        <span id="ical-state" class="label">iCal 비공개 주소</span>
+        <div class="control">
+          <button id="ical-edit" type="button" class="btn" aria-expanded="false" aria-controls="ical-form">입력</button>
+        </div>
+      </div>
+      <form id="ical-form" class="key-form hidden" autocomplete="off" novalidate>
+        <label>iCal 형식의 비공개 주소
+          <input id="ical-address" type="password" maxlength="1000" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autocomplete="new-password" />
+        </label>
+        <p class="hint">PC 웹의 구글 캘린더 설정에서 왼쪽 내 캘린더를 고르고, 캘린더 통합 → "iCal 형식의 비공개 주소"의 복사 버튼을 누르세요. 사람마다 다른 나만의 주소라 다른 사람에게 알려 주면 안 돼요. 이 PC에 암호화해 저장해요.</p>
+        <p id="ical-msg" class="hint error" role="alert"></p>
+        <div class="key-buttons">
+          <button id="ical-open" type="button" class="link-btn">구글 캘린더 설정 열기</button>
+          <button id="ical-save" type="submit" class="btn">저장하고 연결</button>
+        </div>
+      </form>
+      <div class="row">
+        <span id="key-state" class="label">구글 로그인</span>
+        <div class="control">
+          <button id="cal-connect" type="button" class="btn">로그인</button>
+          <button id="key-remove" type="button" class="btn hidden">삭제</button>
+          <button id="key-edit" type="button" class="btn" aria-expanded="false" aria-controls="key-form">입력</button>
+        </div>
+      </div>
+      <form id="key-form" class="key-form hidden" autocomplete="off" novalidate>
+        <label>클라이언트 ID
+          <input id="key-id" type="text" maxlength="300" placeholder="….apps.googleusercontent.com" />
+        </label>
+        <label>클라이언트 보안 비밀
+          <input id="key-secret" type="password" maxlength="200" placeholder="GOCSPX-…" autocomplete="new-password" />
+        </label>
+        <p class="hint">앱에서 일정을 등록·수정까지 하려면 필요해요. 보기와 알림만 쓰면 위의 iCal 주소로 충분해요. 구글 클라우드에서 "데스크톱 앱" 유형으로 만든 OAuth 클라이언트예요. 이 PC에 암호화해 저장하고, 구글 로그인에만 써요.</p>
+        <p id="key-msg" class="hint error" role="alert"></p>
+        <div class="key-buttons">
+          <button id="key-console" type="button" class="link-btn">키 만들러 가기</button>
+          <button id="key-load" type="button" class="btn">JSON 파일 불러오기</button>
+          <button id="key-save" type="submit" class="btn">저장</button>
+        </div>
+        <input id="key-file" type="file" accept=".json,application/json" class="hidden" />
+      </form>
+    </section>
+
     <!-- 단축키 -->
     <section class="card">
       <h2>단축키</h2>

@@ -112,6 +112,178 @@
     }
   });
 
+  // ---------- 구글 캘린더 연결 (UI-005) ----------
+  const CAL_HINT = '아래에 내 구글 캘린더의 iCal 비공개 주소를 넣으면 바로 연결돼요. 앱에서 일정을 등록·수정까지 하려면 구글 로그인을 쓰세요.';
+  let cal = null; // 마지막으로 받은 연결 상태
+  let connectingSince = 0;
+
+  const NOT_REVOKED = '이 PC에서는 연결을 해제했지만 구글 쪽 권한은 취소하지 못했어요. 구글 계정 → 보안 → 서드 파티 연결에서 삭제할 수 있어요.';
+  function setCalMsg(text, kind = '') {
+    $('cal-msg').textContent = text;
+    $('cal-msg').className = `hint ${kind}`.trim();
+  }
+
+  function renderCalendar(st) {
+    if (!st) return;
+    const before = cal;
+    cal = st;
+    $('cal-state').textContent = st.connecting ? '브라우저에서 로그인하는 중…'
+      : st.connected ? `연결됨${st.calendarName ? ` · ${st.calendarName}` : ''}${st.readOnly ? ' (보기 전용)' : ''}`
+        : '연결 안 됨';
+    $('cal-connect').textContent = st.connecting ? '취소' : '로그인';
+    $('cal-connect').classList.toggle('hidden', !st.connecting && (!st.configured || st.method === 'google'));
+    for (const id of ['cal-open', 'cal-disconnect']) $(id).classList.toggle('hidden', !st.connected);
+    renderIcal(st);
+    renderKey(st);
+    const loginHint = Boolean(before && before.connecting); // 실패 이유는 [로그인] 처리에서 이어서 보여준다
+    if (before && !before.connecting && st.connecting) connectingSince = Date.now();
+    if (st.connecting) setCalMsg('브라우저에서 로그인을 마치면 자동으로 연결돼요. 창을 닫았다면 [취소] 후 다시 시도해 주세요.');
+    else if (st.error) setCalMsg(`동기화하지 못했어요. ${st.error}`, 'error');
+    else if (st.needsReauth) setCalMsg('연결이 만료됐어요. 다시 연결해 주세요.', 'error');
+    else if (st.readOnly) setCalMsg(`${st.syncMinutes}분마다 자동으로 불러와요. 자비스에게 "내일 일정 알려줘"라고 말해 보세요. 일정 등록·수정은 구글 캘린더에서 해요.`);
+    else if (st.connected) setCalMsg(`${st.syncMinutes}분마다 자동으로 동기화해요. 자비스에게 "내일 일정 알려줘", "내일 3시 회의 잡아줘"라고 말해 보세요.`);
+    else if (!before || before.connected || before.configured !== st.configured || before.clientId !== st.clientId || loginHint) setCalMsg(CAL_HINT); // 실패·취소 안내는 지우지 않는다
+  }
+
+  $('cal-connect').addEventListener('click', async () => {
+    if (!cal) return;
+    if (cal.connecting) {
+      if (Date.now() - connectingSince < 600) return; // [로그인]을 두 번 누른 것은 취소로 보지 않는다
+      api.calendarCancelConnect();
+      return;
+    }
+    if (cal.method === 'ical' && !window.confirm('구글 로그인으로 바꿀까요?\n로그인하면 저장된 iCal 주소는 지워요.')) return;
+    const r = await api.calendarConnect();
+    renderCalendar(await api.calendarStatus());
+    if (r && r.ok) toast('구글 캘린더를 연결했어요');
+    else setCalMsg((r && r.error) || '연결하지 못했어요.', r && r.code === 'cancelled' ? '' : 'error');
+  });
+  $('cal-disconnect').addEventListener('click', async () => {
+    if (!cal) return;
+    const what = cal.method === 'ical' ? 'iCal 주소' : '로그인 정보';
+    if (!window.confirm(`구글 캘린더 연결을 해제할까요?\n이 PC에 저장된 ${what}와 일정 기록을 지워요. 구글 캘린더의 일정은 그대로 있어요.`)) return;
+    const r = await api.calendarDisconnect();
+    renderCalendar(await api.calendarStatus());
+    if (r && r.ok && r.value === false) setCalMsg(NOT_REVOKED, 'error');
+    else toast(r && r.ok ? '연결을 해제했어요' : (r && r.error) || '연결을 해제하지 못했어요', !(r && r.ok));
+  });
+
+  // ----- iCal 비공개 주소 (보기 전용 연결) -----
+  function renderIcal(st) {
+    const own = st.method === 'ical';
+    $('ical-state').textContent = `iCal 비공개 주소 · ${own ? '사용 중' : '없음'}`;
+    if ($('ical-form').classList.contains('hidden')) $('ical-edit').textContent = own ? '변경' : '입력';
+  }
+
+  function toggleIcalForm(open) {
+    $('ical-form').classList.toggle('hidden', !open);
+    $('ical-edit').setAttribute('aria-expanded', String(open));
+    $('ical-address').value = ''; // 입력한 주소를 화면에 남기지 않는다
+    $('ical-msg').textContent = '';
+    if (open) {
+      $('ical-edit').textContent = '닫기';
+      $('ical-address').focus();
+    } else if (cal) renderIcal(cal);
+  }
+
+  let savingIcal = false;
+  $('ical-edit').addEventListener('click', () => toggleIcalForm($('ical-form').classList.contains('hidden')));
+  $('ical-open').addEventListener('click', () => api.openGoogleCalendarSettings());
+  $('ical-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (savingIcal) return;
+    if (cal && cal.method === 'google' && !window.confirm('iCal 주소로 바꾸면 구글 로그인은 해제되고, 앱에서 일정을 등록·수정할 수 없어요. 계속할까요?')) return;
+    savingIcal = true;
+    for (const id of ['ical-save', 'ical-edit']) $(id).disabled = true;
+    $('ical-save').textContent = '확인하는 중…';
+    $('ical-msg').textContent = '';
+    try {
+      const r = await api.calendarConnectIcal($('ical-address').value);
+      renderCalendar(await api.calendarStatus());
+      if (r && r.ok) {
+        toggleIcalForm(false);
+        toast('구글 캘린더를 연결했어요');
+        if (r.value.revoked === false) setCalMsg(NOT_REVOKED, 'error');
+      } else $('ical-msg').textContent = (r && r.error) || '연결하지 못했어요.';
+    } finally {
+      savingIcal = false;
+      for (const id of ['ical-save', 'ical-edit']) $(id).disabled = false;
+      $('ical-save').textContent = '저장하고 연결';
+    }
+  });
+
+  // ----- 구글 로그인용 키 (OAuth 클라이언트 ID·보안 비밀) -----
+  function renderKey(st) {
+    const own = st.keySource === 'user';
+    const id = st.clientId.replace(/\.apps\.googleusercontent\.com$/, '');
+    $('key-state').textContent = own ? `구글 로그인 · ${id.length > 16 ? `${id.slice(0, 16)}…` : id}`
+      : st.configured ? '구글 로그인 · 앱 기본 키' : '구글 로그인 · 키 없음';
+    $('key-remove').classList.toggle('hidden', !own);
+    if ($('key-form').classList.contains('hidden')) $('key-edit').textContent = own ? '키 변경' : '키 입력';
+  }
+
+  function toggleKeyForm(open) {
+    $('key-form').classList.toggle('hidden', !open);
+    $('key-edit').setAttribute('aria-expanded', String(open));
+    $('key-id').value = '';
+    $('key-secret').value = ''; // 입력한 값을 화면에 남기지 않는다
+    $('key-msg').textContent = '';
+    if (open) {
+      $('key-edit').textContent = '닫기';
+      $('key-id').focus();
+    } else if (cal) renderKey(cal);
+  }
+
+  let savingKey = false;
+  async function saveKey(input) {
+    if (savingKey) return;
+    if (cal && cal.method === 'google' && !window.confirm('다른 키로 바꾸면 지금 연결이 해제되고 다시 로그인해야 해요. 계속할까요?')) return;
+    savingKey = true;
+    $('key-save').disabled = true;
+    $('key-load').disabled = true;
+    $('key-msg').textContent = '';
+    try {
+      const r = await api.calendarSaveKey(input);
+      renderCalendar(await api.calendarStatus());
+      if (r && r.ok) {
+        toggleKeyForm(false);
+        toast(cal.method === 'google' ? '키를 저장했어요' : '키를 저장했어요. 이제 [로그인]을 눌러 주세요');
+        if (r.value.revoked === false) setCalMsg(NOT_REVOKED, 'error');
+        else if (!cal.connected) setCalMsg(CAL_HINT); // 이전 키의 오류 안내를 지운다
+      } else $('key-msg').textContent = (r && r.error) || '키를 저장하지 못했어요.';
+    } finally {
+      savingKey = false;
+      $('key-save').disabled = false;
+      $('key-load').disabled = false;
+    }
+  }
+
+  $('key-edit').addEventListener('click', () => toggleKeyForm($('key-form').classList.contains('hidden')));
+  $('key-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveKey({ clientId: $('key-id').value, clientSecret: $('key-secret').value });
+  });
+  $('key-load').addEventListener('click', () => $('key-file').click());
+  $('key-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const json = file.size <= 20_000 ? await file.text().catch(() => '') : '';
+    e.target.value = ''; // 같은 파일을 다시 골라도 동작하게
+    saveKey({ json: json || '-' });
+  });
+  $('key-remove').addEventListener('click', async () => {
+    if (!window.confirm('저장된 구글 로그인 키를 지울까요?\n구글 로그인으로 연결되어 있으면 연결도 해제돼요.')) return;
+    const r = await api.calendarRemoveKey();
+    renderCalendar(await api.calendarStatus());
+    if (r && r.ok && r.value.revoked === false) setCalMsg(NOT_REVOKED, 'error');
+    toast(r && r.ok ? '키를 지웠어요' : (r && r.error) || '키를 지우지 못했어요.', !(r && r.ok));
+  });
+  $('key-console').addEventListener('click', () => api.openGoogleConsole());
+
+  $('cal-open').addEventListener('click', () => api.openCalendar());
+  api.onCalendarChanged(renderCalendar);
+  api.calendarStatus().then(renderCalendar);
+
   // ---------- 단축키 녹화 ----------
   // [변경]을 누른 뒤 누른 키를 그대로 단축키로 등록한다. (예: F1, Q, Shift+Q, Ctrl+Alt+J, 볼륨 키)
   // 다른 프로그램에 영향을 주는 키는 막지 않고, 등록한 뒤 무엇이 달라지는지 안내만 한다.

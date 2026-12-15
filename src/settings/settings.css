@@ -51,6 +51,25 @@ html, body {
 .hint.ok { color: #1f8a4c; }
 .hidden { display: none !important; }
 
+/* iCal 주소·구글 로그인 키 입력 */
+.key-form { padding: 4px 0 8px; }
+.key-form label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.key-form input[type="text"], .key-form input[type="password"] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  color: var(--fg);
+  background: #fff;
+}
+.key-form input:focus-visible { outline: 2px solid var(--accent); }
+.key-buttons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.key-buttons .link-btn { margin-right: auto; }
+#key-msg:empty, #ical-msg:empty { display: none; }
+
 /* 슬라이더 */
 input[type="range"] { width: 180px; accent-color: var(--accent); }
 output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -118,6 +137,7 @@ select {
   cursor: pointer;
 }
 .btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: default; pointer-events: none; }
 .btn.ghost { color: var(--muted); }
 .btn.recording { border-color: var(--accent); background: var(--accent); color: #fff; }
 .link-btn { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 0; }

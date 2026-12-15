@@ -2,7 +2,8 @@
 // 릴리스 자동화 도구 — .github/workflows/release.yml 이 호출한다 (PMR-002, SER-002 ⑤⑦, SFR-005)
 //
 //   node scripts/release.mjs check-tag   <태그>             태그(v1.0.2)와 package.json 버전(1.0.2)이 같은지 확인
-//   node scripts/release.mjs build-info                     src/main/build-info.json 생성 (SITE_URL 환경변수)
+//   node scripts/release.mjs build-info                     src/main/build-info.json 생성 (SITE_URL 환경변수,
+//                                                           선택: GOOGLE_CLIENT_ID·GOOGLE_CLIENT_SECRET)
 //   node scripts/release.mjs hash        <파일>             SHA-256·크기 출력 (+ <파일>.sha256 생성)
 //   node scripts/release.mjs sync        <태그> <파일> <노트파일>
 //                                                           웹사이트 POST /api/releases/sync 호출
@@ -132,8 +133,17 @@ async function cmdBuildInfo() {
     fail("SITE_URL 시크릿이 없거나 https:// 주소가 아니에요. (Settings → Secrets and variables → Actions)");
   }
   const file = path.join(ROOT, "src", "main", "build-info.json");
-  await fs.writeFile(file, JSON.stringify({ siteUrl }, null, 2) + "\n");
-  console.log(`build-info.json: ${siteUrl}`);
+  // 구글 캘린더 연결용 OAuth 클라이언트 (데스크톱 앱 유형). 없으면 구글 로그인에 사용자의 키가 필요하다 (iCal 주소 연결은 그대로 동작)
+  const googleClientId = String(process.env.GOOGLE_CLIENT_ID || "").trim();
+  const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || "").trim();
+  if (googleClientId && !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(googleClientId)) {
+    fail("GOOGLE_CLIENT_ID 시크릿 형식이 틀렸어요. (…apps.googleusercontent.com)");
+  }
+  if (googleClientId && !googleClientSecret) fail("GOOGLE_CLIENT_ID는 있는데 GOOGLE_CLIENT_SECRET 시크릿이 없어요.");
+  if (!googleClientId) console.log("::warning::GOOGLE_CLIENT_ID 시크릿이 없어 이 설치 파일의 구글 로그인은 사용자가 자기 키를 넣어야 해요. (iCal 주소 연결은 그대로 동작)");
+  const info = { siteUrl, ...(googleClientId ? { googleClientId, googleClientSecret } : {}) };
+  await fs.writeFile(file, JSON.stringify(info, null, 2) + "\n");
+  console.log(`build-info.json: ${siteUrl} (구글 로그인 기본 키 ${googleClientId ? "사용" : "없음"})`);
 }
 
 async function cmdHash(file) {

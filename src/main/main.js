@@ -1,10 +1,12 @@
 // 비서 자비스 - 메인 프로세스 진입점
 // 범위: 캐릭터 위젯(UI-001), 트레이(UI-004), 단축키 대화 말풍선(UI-002 껍데기),
 // 일정 알림 말풍선(UI-003 표시부), 예외 안내(UI-008), 로컬 타이머, 업데이트 안내.
-// Gemini·Google Calendar는 다음 단계에서 handleChat()과 showScheduleAlert()에 연결한다.
+// 구글 캘린더(로그인·동기화·일정 알림·등록)는 calendar-*.js에 있고 여기서 연결만 한다.
+// Gemini는 다음 단계에서 handleChat()에 연결한다.
 const {
-  app, globalShortcut, ipcMain, powerMonitor, screen, shell, Notification,
+  app, globalShortcut, ipcMain, net, powerMonitor, screen, shell, Notification,
 } = require('electron');
+const path = require('path');
 const settings = require('./settings');
 const config = require('./config');
 const { createWidgetWindow, layoutWidget } = require('./widget-window');
@@ -14,6 +16,15 @@ const { startFullscreenWatcher } = require('./fullscreen-watcher');
 const { checkForUpdate } = require('./update-check');
 const { scanFrames } = require('./frames');
 const timers = require('./timers');
+const { openCalendarWindow, getCalendarWindow } = require('./calendar-window');
+const { createSecureStore } = require('./secure-store');
+const { findCredentials, createKeyStore } = require('./google-credentials');
+const { createGoogleAuth } = require('./google-auth');
+const { createIcalFeed } = require('./ical-feed');
+const { createCalendarApi, isCalendarLink, googleAddUrl } = require('./google-calendar');
+const { createCalendarService, fromForm, toView } = require('./calendar-service');
+const { createCalendarChat, short } = require('./calendar-chat');
+const { userMessage } = require('./calendar-errors');
 
 let win = null;
 let tray = null;
@@ -104,13 +115,18 @@ function handleBubbleAction(id) {
 }
 
 /** @param {{type?: 'notify'|'error', text: string, actions?: {label: string, run: () => void}[], sound?: boolean}} b */
-function showBubble(b) {
-  const payload = {
+function toBubblePayload(b) {
+  return {
     type: b.type,
     text: b.text,
     sound: Boolean(b.sound),
+    keepSec: b.keepSec, // 설정보다 오래 띄워 둘 때만
     actions: (b.actions || []).map((a) => ({ label: a.label, action: registerAction(a.run) })),
   };
+}
+
+function showBubble(b) {
+  const payload = toBubblePayload(b);
   if (!rendererReady) {
     queuedBubbles.push(payload);
     return;
@@ -130,24 +146,39 @@ function isAllowedMeetingUrl(url) {
 
 /**
  * 일정 알림 말풍선 (UI-003, SFR-003)
- * 다음 단계에서 일정 알림 엔진이 Calendar 일정 5분·10분 전에 이 함수를 호출한다.
- * @param {{ title: string, minutesBefore: number, meetingUrl?: string }} ev
+ * 일정 알림 엔진(calendar-service.js)이 일정 10분·5분 전에 호출한다.
+ * 같은 때 알릴 일정이 여러 개면 말풍선 하나에 모은다 (따로 띄우면 앞의 것이 덮인다).
+ * @param {{ title: string, minutesBefore: number, meetingUrl?: string }[]} list
  */
-function showScheduleAlert(ev) {
-  const actions = [];
+function showScheduleAlert(list) {
   // 회의 링크가 없으면 [회의 참석] 버튼을 숨긴다 (화면설계서 UI-003 예외)
-  if (ev.meetingUrl && isAllowedMeetingUrl(ev.meetingUrl)) {
-    actions.push({ label: '회의 참석', run: () => shell.openExternal(ev.meetingUrl) });
-  }
-  const text = `📅 ${ev.minutesBefore}분 뒤 "${ev.title}" 일정이 있어요.`;
+  const many = list.length > 1;
+  const shown = list.length > 3 ? list.slice(0, 2) : list;
+  const actions = shown
+    .map((ev, i) => ({ ...ev, no: i + 1 }))
+    .filter((ev) => ev.meetingUrl && isAllowedMeetingUrl(ev.meetingUrl))
+    .map((ev) => ({
+      label: many ? `${ev.no}번 참석` : '회의 참석',
+      run: () => shell.openExternal(ev.meetingUrl),
+    }));
+  const lines = shown.map((ev, i) => `${i + 1}. ${ev.minutesBefore}분 뒤 ${short(ev.title, 14)}`); // 버튼과 함께 3줄까지 보인다
+  if (list.length > shown.length) lines.push(`그 밖에 ${list.length - shown.length}개`);
+  const text = many
+    ? lines.join('\n')
+    : `📅 ${list[0].minutesBefore}분 뒤 "${short(list[0].title, 26)}" 일정이 있어요.`;
 
+  showImportant({ type: 'notify', text, actions, sound: true });
+}
+
+/** 놓치면 안 되는 알림: 전체화면 중에는 OS 알림으로, 캐릭터를 숨겨 뒀으면 다시 꺼내서 보여준다 */
+function showImportant(b) {
   if (visibility.autoHidden && Notification.isSupported()) {
-    new Notification({ title: '비서 자비스', body: text }).show();
+    new Notification({ title: '비서 자비스', body: b.text }).show();
     return;
   }
   visibility.userHidden = false;
   applyVisibility();
-  showBubble({ type: 'notify', text, actions, sound: true });
+  showBubble(b);
 }
 
 // ---------- 단축키 (SFR-001, PER-001) ----------
@@ -201,7 +232,8 @@ function setHotkeySuspended(on) {
 }
 
 // ---------- 대화 처리 ----------
-// TODO(다음 단계): Gemini Structured Output 파싱 → Calendar API (SFR-002·003)
+// 타이머 → 일정(calendar-chat.js) 순서로 해석한다.
+// TODO(다음 단계): 여기서 못 알아들은 문장을 Gemini Structured Output으로 해석 (SFR-002)
 async function handleChat(text) {
   const trimmed = String(text || '').trim().slice(0, 500);
   if (!trimmed) return null;
@@ -211,9 +243,11 @@ async function handleChat(text) {
     timers.add(t.ms, t.label);
     return { type: 'notify', text: `${t.label} 타이머를 맞췄어요. 끝나면 알려드릴게요!` };
   }
+  const reply = await calendarChat.handle(trimmed);
+  if (reply) return toBubblePayload(reply);
   return {
     type: 'notify',
-    text: 'AI 일정 등록은 곧 연결돼요. 지금은 "3분 타이머 맞춰줘"처럼 타이머를 맞출 수 있어요.',
+    text: '아직 이 말은 이해하지 못해요. "3분 타이머 맞춰줘", "내일 일정 알려줘", "내일 3시 회의 잡아줘"처럼 말해 주세요.',
   };
 }
 
@@ -229,6 +263,73 @@ timers.setOnFire(({ label }) => {
   showBubble({ type: 'notify', text, sound: true });
 });
 
+// ---------- 구글 캘린더 (SFR-003, UI-005, UI-007) ----------
+// 구글 요청에는 앱 세션의 쿠키를 붙이지 않는다
+const googleFetch = (url, opts) => net.fetch(url, { ...opts, credentials: 'omit' });
+
+// 설정 창에서 입력한 개인 키가 먼저, 없으면 환경변수·파일·릴리스 빌드 값
+const googleKey = createKeyStore({
+  store: createSecureStore('google-key.bin'),
+  fallback: () => findCredentials({
+    file: path.join(app.getPath('userData'), 'google-oauth.json'),
+    buildInfo: config.BUILD_INFO,
+  }),
+});
+
+const googleAuth = createGoogleAuth({
+  fetch: googleFetch,
+  openExternal: (url) => shell.openExternal(url),
+  store: createSecureStore('google-token.bin'),
+  getCredentials: () => googleKey.get(),
+  onReauthNeeded: () => {
+    calendar.handleReauthNeeded();
+    showImportant({
+      type: 'error',
+      text: '구글 캘린더 연결이 만료됐어요. 다시 연결해 주세요.',
+      actions: [{ label: '설정 열기', run: openSettings }],
+    });
+  },
+});
+
+const calendar = createCalendarService({
+  auth: googleAuth,
+  api: createCalendarApi({ fetch: googleFetch, auth: googleAuth }),
+  ical: createIcalFeed({ fetch: googleFetch, store: createSecureStore('google-ical.bin') }),
+  cacheStore: createSecureStore('google-calendar-cache.bin'),
+  isAllowedMeetingUrl,
+  alertsEnabled: () => settings.get().calendarAlerts,
+  onAlert: showScheduleAlert,
+  onAddressInvalid: () => showImportant({
+    type: 'error',
+    text: 'iCal 주소로 일정을 읽을 수 없어요. 주소를 다시 넣어 주세요.',
+    actions: [{ label: '설정 열기', run: openSettings }],
+  }),
+  onChange: () => {
+    for (const w of [getSettingsWindow(), getCalendarWindow()]) {
+      if (w) w.webContents.send('calendar:changed', calendar.status());
+    }
+  },
+});
+
+const calendarChat = createCalendarChat({
+  service: calendar,
+  showBubble,
+  openSettings,
+  openCalendar: openCalendarWindow,
+  openGoogleAdd: (event) => shell.openExternal(googleAddUrl(event)),
+  openGoogleCalendar: () => shell.openExternal('https://calendar.google.com/calendar/r'),
+});
+
+/** 화면의 요청을 처리하고 { ok } 또는 { ok: false, error: 안내 문구 }로 돌려준다 */
+async function calendarResult(fn) {
+  try {
+    return { ok: true, value: await fn() };
+  } catch (err) {
+    if (!err || err.name !== 'CalendarError') console.error('[calendar]', err);
+    return { ok: false, error: userMessage(err), code: err && err.name === 'CalendarError' ? err.code : 'server' };
+  }
+}
+
 // ---------- 업데이트 안내 (SFR-005 ④) ----------
 function announceUpdate(update) {
   showBubble({
@@ -240,10 +341,10 @@ function announceUpdate(update) {
 
 // ---------- 시연 메뉴 (발표용) ----------
 const demo = {
-  scheduleAlert: () => showScheduleAlert({
+  scheduleAlert: () => showScheduleAlert([{
     title: '캡스톤 팀 회의', minutesBefore: 5, meetingUrl: 'https://meet.google.com/',
-  }),
-  scheduleAlertNoLink: () => showScheduleAlert({ title: '도서관 스터디', minutesBefore: 10 }),
+  }]),
+  scheduleAlertNoLink: () => showScheduleAlert([{ title: '도서관 스터디', minutesBefore: 10 }]),
   update: () => announceUpdate({ version: 'v0.2.0' }),
   offline: () => showBubble({
     type: 'error',
@@ -266,7 +367,7 @@ const demo = {
 // 설정 창에서 바꿀 수 있는 항목. greeted 같은 내부 값은 받지 않는다.
 const EDITABLE_KEYS = [
   'moveFrequency', 'walkSpeed', 'characterScale', 'dragEnabled', 'throwEnabled',
-  'bubbleAutoCloseSec', 'soundEnabled', 'hotkey', 'autoLaunch',
+  'bubbleAutoCloseSec', 'soundEnabled', 'calendarAlerts', 'hotkey', 'autoLaunch',
 ];
 
 function pickEditable(patch) {
@@ -371,6 +472,7 @@ function setupIpc() {
     // 예외 안내 (UI-008, COR-002)
     if (online) {
       showBubble({ type: 'notify', text: '인터넷에 다시 연결됐어요!' });
+      calendar.syncQuietly();
     } else {
       demo.offline();
     }
@@ -423,6 +525,63 @@ function setupIpc() {
   ipcMain.on('settings:bug-report', (e) => {
     if (fromSettingsWindow(e)) shell.openExternal(bugReportUrl());
   });
+
+  // ----- 구글 캘린더: 연결은 설정 창, 일정은 일정 창에서 보낸 요청만 처리 -----
+  const DENIED = { ok: false, error: '허용되지 않은 요청이에요.' };
+  const fromCalendarWindow = (e) => {
+    const cw = getCalendarWindow();
+    return Boolean(cw) && e.sender === cw.webContents;
+  };
+  ipcMain.handle('calendar:status', (e) => (fromSettingsWindow(e) ? calendar.status() : null));
+  ipcMain.handle('calendar:connect-ical', (e, address) => (fromSettingsWindow(e)
+    ? calendarResult(() => calendar.connectIcal(address))
+    : DENIED));
+  ipcMain.on('calendar:open-google-settings', (e) => {
+    if (fromSettingsWindow(e)) shell.openExternal('https://calendar.google.com/calendar/r/settings');
+  });
+  ipcMain.handle('calendar:connect', (e) => (fromSettingsWindow(e) ? calendarResult(() => calendar.connect()) : DENIED));
+  ipcMain.on('calendar:cancel-connect', (e) => { if (fromSettingsWindow(e)) calendar.cancelConnect(); });
+  ipcMain.handle('calendar:disconnect', (e) => (fromSettingsWindow(e) ? calendarResult(() => calendar.disconnect()) : DENIED));
+  ipcMain.handle('calendar:save-key', (e, input) => (fromSettingsWindow(e)
+    ? calendarResult(() => calendar.changeKey(() => googleKey.save(input)))
+    : DENIED));
+  ipcMain.handle('calendar:remove-key', (e) => (fromSettingsWindow(e)
+    ? calendarResult(() => calendar.changeKey(() => googleKey.remove()))
+    : DENIED));
+  ipcMain.on('calendar:open-console', (e) => {
+    if (fromSettingsWindow(e)) shell.openExternal('https://console.cloud.google.com/auth/clients');
+  });
+  ipcMain.on('calendar:open-window', (e) => { if (fromSettingsWindow(e)) openCalendarWindow(); });
+
+  ipcMain.handle('calendar:events', (e) => (fromCalendarWindow(e)
+    ? { status: calendar.status(), events: calendar.upcoming().map(toView) }
+    : null));
+  ipcMain.handle('calendar:refresh', (e) => (fromCalendarWindow(e) ? calendarResult(() => calendar.sync()) : DENIED));
+  ipcMain.handle('calendar:create', (e, form) => (fromCalendarWindow(e)
+    ? calendarResult(async () => {
+      const made = await calendar.create({ ...fromForm(form), id: form && form.id });
+      return { listed: Boolean(made && calendar.find(made.id)) };
+    })
+    : DENIED));
+  ipcMain.handle('calendar:update', (e, id, form, opened) => (fromCalendarWindow(e)
+    ? calendarResult(async () => {
+      await calendar.update(id, fromForm(form), { base: fromForm(opened && opened.form), etag: opened && opened.version });
+    })
+    : DENIED));
+  ipcMain.handle('calendar:remove', (e, id, version) => (fromCalendarWindow(e)
+    ? calendarResult(() => calendar.remove(id, version))
+    : DENIED));
+  // 화면은 일정 id만 보내고, 주소는 main이 검사해 둔 것만 연다
+  ipcMain.on('calendar:join', (e, id) => {
+    const ev = fromCalendarWindow(e) && calendar.find(id);
+    if (ev && ev.meetingUrl && isAllowedMeetingUrl(ev.meetingUrl)) shell.openExternal(ev.meetingUrl);
+  });
+  ipcMain.on('calendar:open-link', (e, id) => {
+    const ev = fromCalendarWindow(e) && calendar.find(id);
+    if (ev && ev.link && isCalendarLink(ev.link)) shell.openExternal(ev.link);
+  });
+  ipcMain.on('calendar:add-in-google', (e) => { if (fromCalendarWindow(e)) shell.openExternal(googleAddUrl()); });
+  ipcMain.on('calendar:open-settings', (e) => { if (fromCalendarWindow(e)) openSettings(); });
 }
 
 // ---------- 시작 ----------
@@ -455,6 +614,7 @@ async function init() {
     onShow: () => showWidget({ pop: true }),
     onOpenChat: openChat,
     onOpenSettings: openSettings,
+    onOpenCalendar: openCalendarWindow,
     onBugReport: () => shell.openExternal(bugReportUrl()),
     onSettingsChange: applySettings,
     onQuit: () => app.quit(),
@@ -487,6 +647,8 @@ async function init() {
     applyVisibility();
   });
 
+  calendar.start();
+
   // 업데이트 확인 (SFR-005 ④)
   const update = await checkForUpdate(app.getVersion());
   if (update) announceUpdate(update);
@@ -497,5 +659,6 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   stopFullscreenWatcher();
   timers.clearAll();
+  calendar.stop();
   if (tray) tray.destroy();
 });

@@ -2,3 +2,6 @@ node_modules/
 dist/
 # 릴리스 워크플로가 빌드 때 만드는 파일 (사이트 주소)
 src/main/build-info.json
+# 구글 OAuth 클라이언트 정보 (구글 콘솔에서 받은 파일)
+google-oauth.json
+client_secret*.json

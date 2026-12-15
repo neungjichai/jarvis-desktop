@@ -2,7 +2,7 @@
 const path = require('path');
 
 // 릴리스 빌드 정보 (GitHub Actions 릴리스 워크플로가 빌드 직전에 만든다. git에는 올리지 않음)
-// { "siteUrl": "https://…" } — 설치 파일 사용자는 환경변수를 설정하지 않으므로 사이트 주소를 여기에 굳혀 둔다.
+// { "siteUrl": "https://…", "googleClientId"?, "googleClientSecret"? } — 설치 파일 사용자는 환경변수를 설정하지 않으므로 사이트 주소를 여기에 굳혀 둔다.
 function readBuildInfo() {
   try {
     return require('./build-info.json');
@@ -18,6 +18,8 @@ function normalizeSiteUrl(v) {
 }
 
 module.exports = {
+  BUILD_INFO,
+
   // 사용자 지원 웹사이트 주소 (업데이트 확인·버그 신고 연동)
   // 우선순위: 환경변수 JARVIS_SITE_URL(개발·테스트용) → 릴리스 빌드에 굳힌 주소 → 로컬 개발 서버
   SITE_URL:

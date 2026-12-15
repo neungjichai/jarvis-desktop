@@ -11,6 +11,7 @@
 # 필요한 Secrets (Settings → Secrets and variables → Actions)
 #   SITE_URL     웹사이트 운영 주소 (https://…, 끝에 / 없이). 앱 안에도 이 주소가 들어간다.
 #   SYNC_SECRET  웹사이트 서버의 SYNC_SECRET과 같은 값
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  (선택) 구글 로그인용 OAuth 클라이언트. 없으면 사용자가 자기 키를 넣는다 (iCal 주소 연결은 그대로 동작)
 # 웹사이트 서버의 GITHUB_REPO는 이 저장소(OWNER/REPO)여야 다운로드 URL 검증을 통과한다.
 name: Release
 
@@ -55,6 +56,8 @@ jobs:
       - name: 앱에 웹사이트 주소 넣기
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: node scripts/release.mjs build-info
 
       - name: 의존성 설치

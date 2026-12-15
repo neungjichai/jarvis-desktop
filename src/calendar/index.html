@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'" />
+  <title>자비스 일정</title>
+  <link rel="stylesheet" href="../settings/settings.css" />
+  <link rel="stylesheet" href="calendar.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="head cal-head">
+      <div>
+        <h1>일정</h1>
+        <p id="sub">구글 캘린더</p>
+      </div>
+      <div class="control">
+        <button id="refresh" type="button" class="btn">새로 고침</button>
+        <button id="add" type="button" class="btn primary">+ 일정 추가</button>
+      </div>
+    </header>
+
+    <p id="notice" class="notice hidden" role="status"></p>
+
+    <section id="disconnected" class="card empty hidden">
+      <p id="disconnected-text">구글 캘린더를 연결하면 일정이 여기에 나와요.</p>
+      <button id="open-settings" type="button" class="btn primary">설정에서 연결하기</button>
+    </section>
+
+    <div id="list"></div>
+  </main>
+
+  <dialog id="editor">
+    <form id="form" novalidate>
+      <h2 id="editor-title">일정 추가</h2>
+      <p id="editor-hint" class="hint hidden"></p>
+      <label class="field">제목
+        <input id="f-title" type="text" maxlength="200" />
+      </label>
+      <label class="field inline">하루 종일
+        <input id="f-allday" class="toggle" type="checkbox" />
+      </label>
+      <div class="field">시작
+        <span class="when">
+          <input id="f-start-date" type="date" aria-label="시작 날짜" />
+          <input id="f-start-time" type="time" aria-label="시작 시각" />
+        </span>
+      </div>
+      <div class="field">끝
+        <span class="when">
+          <input id="f-end-date" type="date" aria-label="끝나는 날짜" />
+          <input id="f-end-time" type="time" aria-label="끝나는 시각" />
+        </span>
+      </div>
+      <label class="field">장소 (선택)
+        <input id="f-location" type="text" maxlength="300" placeholder="장소나 회의 링크" />
+      </label>
+      <p id="form-error" class="hint error" role="alert"></p>
+      <div class="buttons">
+        <button id="cancel" type="button" class="btn">취소</button>
+        <button id="save" type="submit" class="btn primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="calendar.js"></script>
+</body>
+</html>

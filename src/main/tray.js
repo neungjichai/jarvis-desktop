@@ -24,7 +24,7 @@ function bugReportUrl() {
 }
 
 /**
- * @param {{ onShow: () => void, onOpenChat: () => void, onOpenSettings: () => void, onBugReport: () => void,
+ * @param {{ onShow: () => void, onOpenChat: () => void, onOpenSettings: () => void, onOpenCalendar: () => void, onBugReport: () => void,
  *           onSettingsChange: (patch: object) => void, onQuit: () => void }} handlers
  */
 function createTray(handlers) {
@@ -53,8 +53,8 @@ function createTray(handlers) {
         checked: s.autoLaunch,
         click: (item) => handlers.onSettingsChange({ autoLaunch: item.checked }),
       },
-      // 설정 창 (UI-006). TODO: 구글 로그인(UI-005)은 다음 단계
-      { label: '설정…', click: handlers.onOpenSettings },
+      { label: '일정 보기…', click: handlers.onOpenCalendar }, // 일정 창 (UI-007)
+      { label: '설정…', click: handlers.onOpenSettings }, // 설정 창 (UI-006)
       { type: 'separator' },
       { label: '문의/버그 신고', click: handlers.onBugReport },
       { type: 'separator' },
